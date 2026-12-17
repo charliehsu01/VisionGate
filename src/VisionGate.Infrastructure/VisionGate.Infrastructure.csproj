@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\VisionGate.Application\VisionGate.Application.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- 資料庫：預設 SQLite，可切換 SQL Server -->
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.*" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.*" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="10.0.*" />
+    <!-- Data Protection 金鑰環存在資料庫，多台部署與換主機都能解密 API 金鑰 -->
+    <PackageReference Include="Microsoft.AspNetCore.DataProtection.EntityFrameworkCore" Version="10.0.*" />
+    <!-- Microsoft Entra ID 認證（受控識別、az login、環境變數…） -->
+    <PackageReference Include="Azure.Identity" Version="1.*" />
+    <!-- PDF 轉圖片（PDFium）與圖片縮放（SkiaSharp）；Windows / Linux / macOS 原生程式庫皆內含 -->
+    <PackageReference Include="PDFtoImage" Version="5.*" />
+    <PackageReference Include="SkiaSharp" Version="3.*" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="3.*" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="VisionGate.UnitTests" />
+  </ItemGroup>
+</Project>

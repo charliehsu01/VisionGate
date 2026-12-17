@@ -1,0 +1,249 @@
+using System.Diagnostics;
+using System.Text;
+using System.Text.Json.Nodes;
+using Microsoft.Extensions.Logging;
+using VisionGate.Application.Abstractions;
+using VisionGate.Application.Common;
+using VisionGate.Application.Inputs;
+using VisionGate.Application.Recognizers;
+using VisionGate.Domain.Models;
+using VisionGate.Domain.Recognizers;
+
+namespace VisionGate.Application.Processing;
+
+/// <summary>執行一次辨識所需的全部資訊（受理時決定，之後不再讀設定）。</summary>
+public sealed record ExecutionPlan(
+    Guid RecognizerId,
+    string RecognizerCode,
+    int Version,
+    string SystemPrompt,
+    string UserPrompt,
+    JsonObject OutputSchema,
+    bool StrictSchema,
+    ModelStrategy Strategy,
+    int RepairAttempts,
+    IReadOnlyList<AiModel> Models,
+    IReadOnlyList<FileSummary> Files,
+    IReadOnlyDictionary<string, string> Parameters);
+
+public sealed record AttemptRecord(
+    Guid ModelId,
+    string Model,
+    bool Ok,
+    bool? Valid,
+    int Repairs,
+    int DurationMs,
+    int InputTokens,
+    int OutputTokens,
+    string? Error);
+
+public sealed record ExecutionOutcome(
+    bool Succeeded,
+    JsonNode? Result,
+    bool? IsValid,
+    IReadOnlyList<string> ValidationErrors,
+    AiModel? Model,
+    IReadOnlyList<AttemptRecord> Attempts,
+    IReadOnlyList<string> Warnings,
+    int InputTokens,
+    int OutputTokens,
+    decimal? EstimatedCost,
+    string? ErrorCode,
+    string? Error);
+
+/// <summary>
+/// 辨識核心：準備內容（圖片縮小、PDF 原生或轉圖）→ 依序呼叫模型 → 驗證輸出結構 → 必要時要求修正 → 失敗換下一個模型。
+/// </summary>
+public sealed class RecognitionExecutor(
+    IVisionClientFactory clients,
+    IDocumentConverter converter,
+    ModelLimiter limiter,
+    ILogger<RecognitionExecutor> logger)
+{
+    public const string StandardInstruction =
+        "\n\n---\n系統規則：只根據提供的圖片 / 文件內容作答，不要臆測。輸出必須完全符合指定的 JSON 結構；" +
+        "看不清楚或文件中沒有的欄位，若結構允許請填 null，否則填空字串。";
+
+    public async Task<ExecutionOutcome> ExecuteAsync(ExecutionPlan plan, IReadOnlyList<InputFile> files, CancellationToken ct)
+    {
+        var attempts = new List<AttemptRecord>();
+        var warnings = new List<string>();
+        var contentCache = new Dictionary<string, List<ContentPart>>(StringComparer.Ordinal);
+        int inTokens = 0, outTokens = 0;
+        decimal? cost = null;
+        ExecutionOutcome? lastInvalid = null;
+        string? lastError = null;
+        string lastCode = "no_model";
+
+        var models = plan.Strategy == ModelStrategy.Single ? plan.Models.Take(1).ToList() : plan.Models.ToList();
+        foreach (var model in models)
+        {
+            ct.ThrowIfCancellationRequested();
+            var sw = Stopwatch.StartNew();
+            var gate = limiter.Get(model);
+            await gate.WaitAsync(ct).ConfigureAwait(false);
+            int mIn = 0, mOut = 0, repairs = 0;
+            try
+            {
+                var content = BuildContent(plan, files, model, warnings, contentCache);
+                var client = clients.Create(model.Connection!, model);
+                var system = plan.SystemPrompt + StandardInstruction;
+                var request = new VisionRequest(system, content, plan.OutputSchema, plan.StrictSchema);
+
+                var response = await CallAsync(client, request, model, ct).ConfigureAwait(false);
+                mIn += response.InputTokens;
+                mOut += response.OutputTokens;
+                var (output, errors) = Evaluate(plan.OutputSchema, response);
+
+                while (errors.Count > 0 && repairs < plan.RepairAttempts)
+                {
+                    repairs++;
+                    var repairContent = new List<ContentPart>(content) { new TextPart(RepairMessage(response, errors)) };
+                    response = await CallAsync(client, request with { UserContent = repairContent }, model, ct).ConfigureAwait(false);
+                    mIn += response.InputTokens;
+                    mOut += response.OutputTokens;
+                    (output, errors) = Evaluate(plan.OutputSchema, response);
+                }
+
+                inTokens += mIn;
+                outTokens += mOut;
+                cost = Add(cost, model.EstimateCost(mIn, mOut));
+                var valid = errors.Count == 0;
+                attempts.Add(new AttemptRecord(model.Id, model.Name, true, valid, repairs, (int)sw.ElapsedMilliseconds, mIn, mOut,
+                    valid ? null : $"輸出不符合結構：{string.Join("；", errors.Take(5))}"));
+
+                if (valid)
+                    return new ExecutionOutcome(true, output, true, [], model, attempts, warnings, inTokens, outTokens, cost, null, null);
+
+                lastInvalid = new ExecutionOutcome(false, output, false, errors, model, attempts, warnings, inTokens, outTokens, cost,
+                    "invalid_output", $"模型「{model.Name}」的輸出不符合輸出結構（已要求修正 {repairs} 次）。");
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex) when (ex is ProviderException or InvalidDataException or InvalidOperationException or HttpRequestException)
+            {
+                inTokens += mIn;
+                outTokens += mOut;
+                cost = Add(cost, model.EstimateCost(mIn, mOut));
+                lastError = ex.Message;
+                lastCode = ex is ProviderException ? "provider_error" : "input_error";
+                logger.LogWarning("模型 {Model} 辨識失敗：{Error}", model.Name, ex.Message);
+                attempts.Add(new AttemptRecord(model.Id, model.Name, false, null, repairs, (int)sw.ElapsedMilliseconds, mIn, mOut, ex.Message));
+                if (ex is InvalidDataException) break; // 檔案本身有問題，換模型也沒用
+            }
+            finally
+            {
+                gate.Release();
+            }
+        }
+
+        if (lastInvalid is not null)
+            return lastInvalid with { Attempts = attempts, InputTokens = inTokens, OutputTokens = outTokens, EstimatedCost = cost };
+
+        return new ExecutionOutcome(false, null, null, [], null, attempts, warnings, inTokens, outTokens, cost, lastCode,
+            lastError ?? "沒有可用的模型。");
+    }
+
+    private static async Task<VisionResponse> CallAsync(IVisionModelClient client, VisionRequest request, AiModel model, CancellationToken ct)
+    {
+        var timeout = TimeSpan.FromSeconds(Math.Max(10, model.Connection?.TimeoutSeconds ?? 180));
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        cts.CancelAfter(timeout);
+        try
+        {
+            return await client.CompleteAsync(request, cts.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            throw new ProviderException($"模型「{model.Name}」在 {timeout.TotalSeconds:0} 秒內沒有回應。", null, true);
+        }
+    }
+
+    private static (JsonNode? Output, IReadOnlyList<string> Errors) Evaluate(JsonObject schema, VisionResponse response)
+    {
+        if (response.Output is null)
+        {
+            var reason = response.StopReason is "max_tokens" or "length"
+                ? "輸出被截斷（超過最大輸出 token 數），請調高模型的最大輸出 token。"
+                : "模型沒有回傳 JSON。";
+            return (null, [reason]);
+        }
+        var errors = SchemaValidator.Validate(schema, response.Output).Select(e => e.ToString()).ToList();
+        return (response.Output, errors);
+    }
+
+    private static string RepairMessage(VisionResponse previous, IReadOnlyList<string> errors)
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine("你上一次的輸出不符合要求的 JSON 結構。");
+        if (previous.Output is not null)
+        {
+            var json = previous.Output.ToJsonString(AppJson.Options);
+            sb.AppendLine("上一次的輸出：").AppendLine(json.Length > 8000 ? json[..8000] + "…" : json);
+        }
+        else if (!string.IsNullOrWhiteSpace(previous.RawText))
+        {
+            sb.AppendLine("上一次的輸出：").AppendLine(previous.RawText.Length > 4000 ? previous.RawText[..4000] + "…" : previous.RawText);
+        }
+        sb.AppendLine("問題：");
+        foreach (var e in errors.Take(20)) sb.Append("- ").AppendLine(e);
+        sb.Append("請重新檢視文件內容，修正後輸出完整的結果。");
+        return sb.ToString();
+    }
+
+    private List<ContentPart> BuildContent(
+        ExecutionPlan plan, IReadOnlyList<InputFile> files, AiModel model, List<string> warnings, Dictionary<string, List<ContentPart>> cache)
+    {
+        var key = $"{model.PdfMode}|{model.PdfDpi}|{model.MaxPdfPages}|{model.MaxImageEdge}";
+        if (cache.TryGetValue(key, out var cached)) return cached;
+
+        var parts = new List<ContentPart>();
+        var labelFiles = files.Count > 1 || files.Any(f => f.Kind == FileKind.Pdf);
+        for (var i = 0; i < files.Count; i++)
+        {
+            var f = files[i];
+            if (labelFiles) parts.Add(new TextPart($"【檔案 {i + 1}：{f.Name}】"));
+
+            if (f.Kind == FileKind.Image)
+            {
+                var (data, mediaType) = converter.Downscale(f.Data, f.MediaType, model.MaxImageEdge);
+                parts.Add(new ImagePart(mediaType, data));
+                continue;
+            }
+
+            int total;
+            try { total = converter.GetPdfPageCount(f.Data); }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                throw new InvalidDataException($"無法讀取 PDF「{f.Name}」：{ex.Message}", ex);
+            }
+
+            if (model.PdfMode == PdfMode.Native)
+            {
+                parts.Add(new PdfPart(f.Name, f.Data));
+                continue;
+            }
+
+            var limit = Math.Max(1, model.MaxPdfPages);
+            if (total > limit)
+            {
+                var w = $"「{f.Name}」共 {total} 頁，模型「{model.Name}」只處理前 {limit} 頁。";
+                if (!warnings.Contains(w)) warnings.Add(w);
+            }
+            var pages = converter.RenderPdfPages(f.Data, model.PdfDpi, limit);
+            for (var p = 0; p < pages.Count; p++)
+            {
+                if (pages.Count > 1) parts.Add(new TextPart($"第 {p + 1} 頁"));
+                parts.Add(new ImagePart(FileInspector.Detect(pages[p]) ?? FileInspector.Png, pages[p]));
+            }
+        }
+
+        parts.Add(new TextPart(string.IsNullOrWhiteSpace(plan.UserPrompt) ? "請依照輸出結構辨識以上內容。" : plan.UserPrompt));
+        cache[key] = parts;
+        return parts;
+    }
+
+    private static decimal? Add(decimal? a, decimal? b) => a is null && b is null ? null : (a ?? 0) + (b ?? 0);
+}

@@ -1,0 +1,23 @@
+# Linux systemd 服務。安裝：
+#   sudo cp visiongate.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now visiongate
+[Unit]
+Description=VisionGate VLM recognition service
+After=network.target
+
+[Service]
+Type=notify
+WorkingDirectory=/opt/visiongate
+# 與平台無關的版本用 dotnet 執行；自含版本改成 ExecStart=/opt/visiongate/VisionGate.Api
+ExecStart=/usr/bin/dotnet /opt/visiongate/VisionGate.Api.dll
+Environment=ASPNETCORE_URLS=http://0.0.0.0:5090
+Environment=VISIONGATE_DATA_DIR=/var/lib/visiongate
+EnvironmentFile=-/etc/visiongate/visiongate.env
+User=visiongate
+Restart=always
+RestartSec=5
+# 停止時給執行中的工作時間寫回狀態
+TimeoutStopSec=60
+
+[Install]
+WantedBy=multi-user.target

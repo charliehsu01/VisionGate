@@ -1,0 +1,14 @@
+services:
+  visiongate:
+    build: .
+    ports:
+      - "5090:8080"
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      - visiongate-data:/data
+    restart: unless-stopped
+
+volumes:
+  visiongate-data:

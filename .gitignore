@@ -1,0 +1,31 @@
+# .NET
+bin/
+obj/
+*.user
+.vs/
+.idea/
+TestResults/
+publish/
+artifacts/
+
+# 執行期資料（資料庫、設定、金鑰）
+/data/
+src/VisionGate.Api/data/
+src/VisionGate.Api/App_Data/
+*.db
+*.db-shm
+*.db-wal
+
+# 前端
+web/node_modules/
+web/dist/
+src/VisionGate.Api/wwwroot/*
+!src/VisionGate.Api/wwwroot/.gitkeep
+
+# 機密
+.env
+.env.*
+!.env.example
+
+.DS_Store
+Thumbs.db

@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <RootNamespace>VisionGate.Api</RootNamespace>
+    <AssemblyName>VisionGate.Api</AssemblyName>
+    <UserSecretsId>visiongate-api</UserSecretsId>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\VisionGate.Infrastructure\VisionGate.Infrastructure.csproj" />
+    <!-- 兩種資料庫的 migration 都要一起部署，執行時依設定擇一使用 -->
+    <ProjectReference Include="..\VisionGate.Migrations.Sqlite\VisionGate.Migrations.Sqlite.csproj" />
+    <ProjectReference Include="..\VisionGate.Migrations.SqlServer\VisionGate.Migrations.SqlServer.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.*" />
+    <!-- 可註冊為 Windows 服務或 Linux systemd 服務（在另一個平台上不會有作用） -->
+    <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="10.0.*" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.Systemd" Version="10.0.*" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- 執行期資料不進專案 -->
+    <Content Remove="data\**" />
+    <None Remove="data\**" />
+    <Compile Remove="data\**" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="VisionGate.UnitTests" />
+  </ItemGroup>
+</Project>

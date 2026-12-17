@@ -1,0 +1,13 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/VisionGate.Domain/VisionGate.Domain.csproj" />
+    <Project Path="src/VisionGate.Application/VisionGate.Application.csproj" />
+    <Project Path="src/VisionGate.Infrastructure/VisionGate.Infrastructure.csproj" />
+    <Project Path="src/VisionGate.Migrations.Sqlite/VisionGate.Migrations.Sqlite.csproj" />
+    <Project Path="src/VisionGate.Migrations.SqlServer/VisionGate.Migrations.SqlServer.csproj" />
+    <Project Path="src/VisionGate.Api/VisionGate.Api.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/VisionGate.UnitTests/VisionGate.UnitTests.csproj" />
+  </Folder>
+</Solution>
