@@ -19,14 +19,33 @@ public static class DatabaseInitializer
         var db = scope.ServiceProvider.GetRequiredService<VisionGateDbContext>();
 
         // 有 migration 就用 migration 升級；還沒產生 migration（剛建立專案）時直接建表
-        if (db.Database.GetMigrations().Any())
+        var hasMigrations = db.Database.GetMigrations().Any();
+        if (hasMigrations)
         {
             await db.Database.MigrateAsync(ct);
         }
         else
         {
-            logger.LogWarning("找不到資料庫 migration，改用 EnsureCreated 建立資料表。正式使用前請執行 scripts/add-migration 產生 migration。");
+            logger.LogWarning("找不到資料庫 migration，改用 EnsureCreated 建立資料表。正式使用前請執行 add-migration.sh / add-migration.ps1 產生 migration。");
             await db.Database.EnsureCreatedAsync(ct);
+
+            // EnsureCreated 不會替既有資料表加欄位：程式新增欄位後，舊資料庫會缺欄位。先檢查，給明確的處理方式。
+            try
+            {
+                _ = await db.Jobs.AsNoTracking().Take(1).ToListAsync(ct);
+                _ = await db.RecognizerVersions.AsNoTracking().Take(1).ToListAsync(ct);
+                _ = await db.Models.AsNoTracking().Take(1).ToListAsync(ct);
+                _ = await db.ClientApps.AsNoTracking().Take(1).ToListAsync(ct);
+            }
+            catch (System.Data.Common.DbException ex)
+            {
+                throw new InvalidOperationException(
+                    "資料庫結構和程式不一致（" + ex.Message + "）。\n" +
+                    "目前沒有 migration，資料庫是用 EnsureCreated 建立的，不會自動加入新欄位。處理方式：\n" +
+                    "  1. 停止服務，刪除資料庫（SQLite：data/visiongate.db*；資料會清空）\n" +
+                    "  2. 執行 bash add-migration.sh InitialCreate（Windows：.\\add-migration.ps1 InitialCreate）\n" +
+                    "  3. 重新啟動。之後結構變更就能自動升級。", ex);
+            }
         }
 
         // 檔案只存在記憶體，重啟前未完成的工作無法繼續

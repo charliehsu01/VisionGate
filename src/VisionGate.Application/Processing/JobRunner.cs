@@ -101,5 +101,8 @@ public static class JobMapper
         entity.EstimatedCost = outcome.EstimatedCost;
         entity.ErrorCode = outcome.ErrorCode;
         entity.Error = outcome.Error;
+        entity.Confidence = outcome.Confidence?.Overall;
+        entity.NeedsReview = outcome.Confidence?.NeedsReview ?? (outcome.Result is not null && outcome.IsValid == false ? true : null);
+        entity.ConfidenceJson = outcome.Confidence is null ? null : AppJson.Serialize(outcome.Confidence);
     }
 }

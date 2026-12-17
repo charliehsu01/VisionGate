@@ -2,13 +2,13 @@
 import { onMounted, ref } from 'vue'
 import { adminApi } from '@/api'
 import { errorMessage } from '@/api/http'
-import type { DatabaseInfo, DatabaseProvider, QueueSettings, SystemInfo, User } from '@/api/types'
+import type { DatabaseInfo, DatabaseProvider, QueueSettings, QuickLoginSettings, SystemInfo, User } from '@/api/types'
 import Modal from '@/components/Modal.vue'
 import { useAppStore } from '@/stores/app'
 import { formatBytes, formatDate, formatRelative } from '@/utils/format'
 
 const app = useAppStore()
-const tab = ref<'queue' | 'database' | 'users' | 'system'>('queue')
+const tab = ref<'queue' | 'database' | 'users' | 'login' | 'system'>('queue')
 
 // ---------- 佇列 ----------
 const queue = ref<QueueSettings | null>(null)
@@ -92,12 +92,35 @@ async function removeUser(u: User) {
   }
 }
 
+// ---------- 快速登入 ----------
+const quick = ref<QuickLoginSettings | null>(null)
+const quickForm = ref({ enabled: true, username: '', password: '' })
+
+async function loadQuick() {
+  quick.value = await adminApi.quickLoginSettings()
+  quickForm.value = { enabled: quick.value.enabled, username: quick.value.username, password: '' }
+}
+
+async function saveQuick() {
+  try {
+    quick.value = await adminApi.saveQuickLoginSettings({
+      enabled: quickForm.value.enabled,
+      username: quickForm.value.username,
+      password: quickForm.value.password || null,
+    })
+    quickForm.value.password = ''
+    app.toast(quick.value.enabled ? '已儲存，登入頁會顯示「帶入 Demo 帳號」' : '已關閉快速登入')
+  } catch (e) {
+    app.toast(errorMessage(e), 'error')
+  }
+}
+
 // ---------- 系統 ----------
 const system = ref<SystemInfo | null>(null)
 
 onMounted(async () => {
   try {
-    const [q, d, s] = await Promise.all([adminApi.queueSettings(), adminApi.database(), adminApi.system(), loadUsers()])
+    const [q, d, s] = await Promise.all([adminApi.queueSettings(), adminApi.database(), adminApi.system(), loadUsers(), loadQuick()])
     queue.value = q
     db.value = d
     system.value = s
@@ -121,6 +144,9 @@ onMounted(async () => {
         <button :class="{ active: tab === 'queue' }" @click="tab = 'queue'">佇列與流量</button>
         <button :class="{ active: tab === 'database' }" @click="tab = 'database'">資料庫</button>
         <button :class="{ active: tab === 'users' }" @click="tab = 'users'">使用者</button>
+        <button :class="{ active: tab === 'login' }" @click="tab = 'login'">
+          登入 <span v-if="quick?.enabled" class="badge warn" style="margin-left: 4px">Demo 開啟中</span>
+        </button>
         <button :class="{ active: tab === 'system' }" @click="tab = 'system'">系統資訊</button>
       </div>
 
@@ -253,6 +279,33 @@ onMounted(async () => {
             </tr>
           </tbody>
         </table>
+      </div>
+
+      <!-- 登入 -->
+      <div v-else-if="tab === 'login' && quick" class="card-body" style="max-width: 640px">
+        <h3 style="margin-bottom: 10px">快速登入（Demo）</h3>
+        <div class="notice warn" style="margin-bottom: 16px">
+          開啟時，登入頁會顯示「帶入 Demo 帳號」按鈕，<strong>任何能開啟登入頁的人都能取得這組帳號密碼</strong>。只在示範環境使用，正式上線前請關閉。
+        </div>
+        <label class="check" style="margin-bottom: 14px">
+          <input v-model="quickForm.enabled" type="checkbox" /> 在登入頁顯示「帶入 Demo 帳號」
+        </label>
+        <div class="field">
+          <label>帶入的帳號</label>
+          <input v-model="quickForm.username" autocomplete="off" style="max-width: 320px" />
+        </div>
+        <div class="field">
+          <label>帶入的密碼</label>
+          <input
+            v-model="quickForm.password"
+            type="password"
+            autocomplete="new-password"
+            style="max-width: 320px"
+            :placeholder="quick.hasPassword ? '已設定，留空表示不變更' : ''"
+          />
+          <span class="hint">此帳號修改密碼（包含第一次登入強制修改、管理員重設）時會自動同步，不需要回來改。</span>
+        </div>
+        <button class="btn primary" @click="saveQuick">儲存</button>
       </div>
 
       <!-- 系統 -->

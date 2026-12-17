@@ -77,7 +77,7 @@ public sealed class ClientAppService(IAppDbContext db, ISecretProtector secrets,
         if (await db.ClientApps.AnyAsync(c => c.Name == input.Name && c.Id != entity.Id, ct)) bag.Add("name", "名稱已被使用。");
         if (!string.IsNullOrWhiteSpace(input.CallbackUrl)
             && (!Uri.TryCreate(input.CallbackUrl, UriKind.Absolute, out var u) || (u.Scheme != Uri.UriSchemeHttps && u.Scheme != Uri.UriSchemeHttp)))
-            bag.Add("callbackUrl", "回呼網址必須是 http(s) 網址。");
+            bag.Add("callbackUrl", "結果通知網址必須是 http(s) 網址。");
         bag.ThrowIfAny();
 
         entity.Name = input.Name.Trim();

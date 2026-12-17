@@ -81,14 +81,14 @@ onUnmounted(() => urls.forEach((u) => URL.revokeObjectURL(u)))
 .drop:hover,
 .drop.dragging {
   border-color: var(--accent);
-  background: #f0fdfa;
+  background: var(--accent-soft);
 }
 .icon {
   font-size: 22px;
-  color: var(--accent);
+  color: var(--accent-text);
 }
 .link {
-  color: var(--accent);
+  color: var(--accent-text);
   font-weight: 600;
   margin-left: 2px;
 }
@@ -107,7 +107,7 @@ onUnmounted(() => urls.forEach((u) => URL.revokeObjectURL(u)))
   padding: 6px 8px;
   border: 1px solid var(--border);
   border-radius: 6px;
-  background: #fff;
+  background: var(--panel-2);
 }
 .list img,
 .pdf {

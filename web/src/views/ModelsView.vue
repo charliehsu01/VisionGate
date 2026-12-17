@@ -17,6 +17,25 @@ const errors = ref<Record<string, string[]>>({})
 const saving = ref(false)
 const testing = ref<string | null>(null)
 const testResult = ref<{ model: Model; result: ModelTestResult } | null>(null)
+// 從連線取得的模型 / 部署清單，給「部署名稱 / 模型 ID」欄位當建議
+const suggestions = ref<string[]>([])
+const loadingSuggestions = ref(false)
+
+async function loadSuggestions() {
+  const id = editing.value?.form.connectionId
+  if (!id) return
+  loadingSuggestions.value = true
+  try {
+    const r = await adminApi.testConnection(id)
+    suggestions.value = r.models
+    if (!r.ok) app.toast(r.message, 'error')
+    else if (r.models.length === 0) app.toast('這個連線沒有提供模型清單，請直接輸入部署名稱 / 模型 ID。', 'info')
+  } catch (e) {
+    app.toast(errorMessage(e), 'error')
+  } finally {
+    loadingSuggestions.value = false
+  }
+}
 
 async function load() {
   loading.value = true
@@ -66,11 +85,12 @@ function edit(m: Model) {
 }
 
 function onConnectionChange() {
+  suggestions.value = []
   if (!editing.value || editing.value.id) return
   editing.value.form.pdfMode = connection.value?.protocol === 'AnthropicMessages' ? 'Native' : 'Images'
 }
 
-async function save() {
+async function save(thenTest = false) {
   if (!editing.value) return
   saving.value = true
   errors.value = {}
@@ -83,10 +103,11 @@ async function save() {
       outputCostPerMillion: (f.outputCostPerMillion as unknown) === '' ? null : f.outputCostPerMillion,
       reasoningEffort: f.reasoningEffort || null,
     }
-    await adminApi.saveModel(editing.value.id, body)
+    const saved = await adminApi.saveModel(editing.value.id, body)
     app.toast('已儲存模型')
     editing.value = null
     await load()
+    if (thenTest) await test(saved)
   } catch (e) {
     if (e instanceof ApiError) errors.value = e.errors
     app.toast(errorMessage(e), 'error')
@@ -130,7 +151,7 @@ async function test(m: Model) {
       </div>
     </div>
     <div v-if="!loading && connections.length === 0" class="notice warn" style="margin-bottom: 16px">
-      還沒有模型連線，請先到 <RouterLink to="/connections">模型連線</RouterLink> 新增。
+      還沒有連線，請先到 <RouterLink to="/connections">① 連線</RouterLink> 新增。
     </div>
 
     <div class="card">
@@ -175,7 +196,21 @@ async function test(m: Model) {
       </div>
       <div class="field">
         <label>{{ connection?.kind === 'Anthropic' ? '模型 ID' : '部署名稱 / 模型 ID' }}</label>
-        <input v-model="editing.form.modelName" :placeholder="connection?.protocol === 'AnthropicMessages' ? 'claude-sonnet-5-5' : 'Azure 上的部署名稱'" class="mono" />
+        <div class="row">
+          <input
+            v-model="editing.form.modelName"
+            list="model-suggestions"
+            :placeholder="connection?.protocol === 'AnthropicMessages' ? 'claude-sonnet-5-5' : 'Azure 上的部署名稱'"
+            class="mono"
+          />
+          <button class="btn" :disabled="loadingSuggestions || !editing.form.connectionId" @click="loadSuggestions">
+            {{ loadingSuggestions ? '讀取中…' : '從連線取得清單' }}
+          </button>
+        </div>
+        <datalist id="model-suggestions">
+          <option v-for="m in suggestions" :key="m" :value="m" />
+        </datalist>
+        <span v-if="suggestions.length" class="hint">已取得 {{ suggestions.length }} 個，點輸入框即可選擇。</span>
         <span v-if="errors.modelName" class="error">{{ errors.modelName[0] }}</span>
       </div>
 
@@ -258,7 +293,8 @@ async function test(m: Model) {
       <label class="check"><input v-model="editing.form.isEnabled" type="checkbox" /> 啟用</label>
       <template #footer>
         <button class="btn" @click="editing = null">取消</button>
-        <button class="btn primary" :disabled="saving" @click="save">儲存</button>
+        <button class="btn" :disabled="saving" @click="save(true)">儲存並測試</button>
+        <button class="btn primary" :disabled="saving" @click="save()">儲存</button>
       </template>
     </Modal>
 

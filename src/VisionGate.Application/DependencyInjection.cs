@@ -21,6 +21,7 @@ public static class DependencyInjection
 
         // 每個請求一份（使用 DbContext）
         services.AddScoped<SettingsService>();
+        services.AddScoped<QuickLoginService>();
         services.AddScoped<PlanBuilder>();
         services.AddScoped<JobService>();
         services.AddScoped<PlaygroundService>();

@@ -38,7 +38,10 @@ public sealed record ConnectionInput(
     bool IsEnabled,
     string? Notes);
 
-public sealed class ConnectionService(IAppDbContext db, ISecretProtector secrets)
+/// <param name="Id">編輯中的連線；API 金鑰留空時使用已儲存的金鑰。</param>
+public sealed record ConnectionTestRequest(Guid? Id, ConnectionInput Input);
+
+public sealed class ConnectionService(IAppDbContext db, ISecretProtector secrets, IConnectionTester tester)
 {
     public async Task<IReadOnlyList<ConnectionDto>> ListAsync(CancellationToken ct)
     {
@@ -105,6 +108,44 @@ public sealed class ConnectionService(IAppDbContext db, ISecretProtector secrets
             throw new ConflictException("此連線還有模型在使用，請先刪除或改掉那些模型。");
         db.Connections.Remove(entity);
         await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>測試已儲存的連線。</summary>
+    public async Task<ConnectionTestResult> TestAsync(Guid id, CancellationToken ct)
+    {
+        var c = await db.Connections.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct)
+            ?? throw new NotFoundException("找不到此連線。");
+        return await tester.TestAsync(c, secrets.TryUnprotect(c.ApiKeyProtected), ct);
+    }
+
+    /// <summary>以表單上尚未儲存的內容測試（新增或編輯時）。</summary>
+    public async Task<ConnectionTestResult> TestInputAsync(ConnectionTestRequest request, CancellationToken ct)
+    {
+        var input = request.Input;
+        if (string.IsNullOrWhiteSpace(input.Endpoint)) throw new AppValidationException("endpoint", "請輸入端點網址。");
+        var endpoint = NormalizeEndpoint(input.Endpoint, input.Kind);
+        if (!Uri.TryCreate(endpoint, UriKind.Absolute, out var uri) || (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
+            throw new AppValidationException("endpoint", "端點網址格式不正確。");
+
+        var apiKey = string.IsNullOrWhiteSpace(input.ApiKey) ? null : input.ApiKey.Trim();
+        if (apiKey is null && request.Id is Guid id)
+        {
+            var saved = await db.Connections.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct);
+            apiKey = secrets.TryUnprotect(saved?.ApiKeyProtected);
+        }
+
+        var transient = new ModelConnection
+        {
+            Name = string.IsNullOrWhiteSpace(input.Name) ? "（測試）" : input.Name,
+            Kind = input.Kind,
+            FoundryProtocol = input.FoundryProtocol,
+            Endpoint = endpoint,
+            AuthMode = input.AuthMode,
+            ApiVersion = string.IsNullOrWhiteSpace(input.ApiVersion) ? null : input.ApiVersion.Trim(),
+            TokenScope = string.IsNullOrWhiteSpace(input.TokenScope) ? null : input.TokenScope.Trim(),
+            TimeoutSeconds = input.TimeoutSeconds,
+        };
+        return await tester.TestAsync(transient, apiKey, ct);
     }
 
     /// <summary>使用者常貼上完整網址（含 /openai/v1、/anthropic），統一去掉，只保留資源根網址。</summary>

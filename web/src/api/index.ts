@@ -5,6 +5,7 @@ import type {
   ClientWithSecret,
   Connection,
   ConnectionInput,
+  ConnectionTestResult,
   Dashboard,
   DatabaseInfo,
   DatabaseProvider,
@@ -18,6 +19,8 @@ import type {
   Paged,
   PlaygroundRun,
   PublicJob,
+  QuickLoginInfo,
+  QuickLoginSettings,
   QueueSettings,
   RecognizerDetail,
   RecognizerInfoInput,
@@ -29,6 +32,7 @@ import type {
 
 export const authApi = {
   me: () => http.get<Me>('auth/me'),
+  quickLogin: () => http.get<QuickLoginInfo>('auth/quick-login'),
   login: (username: string, password: string) => http.post<Me>('auth/login', { username, password }),
   logout: () => http.post<void>('auth/logout'),
   changePassword: (currentPassword: string, newPassword: string) =>
@@ -43,6 +47,9 @@ export const adminApi = {
   saveConnection: (id: string | null, input: ConnectionInput) =>
     id ? http.put<Connection>(`admin/connections/${id}`, input) : http.post<Connection>('admin/connections', input),
   deleteConnection: (id: string) => http.del(`admin/connections/${id}`),
+  testConnection: (id: string) => http.post<ConnectionTestResult>(`admin/connections/${id}/test`),
+  testConnectionInput: (id: string | null, input: ConnectionInput) =>
+    http.post<ConnectionTestResult>('admin/connections/test', { id, input }),
 
   models: () => http.get<Model[]>('admin/models'),
   saveModel: (id: string | null, input: ModelInput) =>
@@ -82,6 +89,9 @@ export const adminApi = {
 
   queueSettings: () => http.get<QueueSettings>('admin/settings/queue'),
   saveQueueSettings: (s: QueueSettings) => http.put<QueueSettings>('admin/settings/queue', s),
+  quickLoginSettings: () => http.get<QuickLoginSettings>('admin/settings/quick-login'),
+  saveQuickLoginSettings: (input: { enabled: boolean; username: string; password: string | null }) =>
+    http.put<QuickLoginSettings>('admin/settings/quick-login', input),
   database: () => http.get<DatabaseInfo>('admin/settings/database'),
   testDatabase: (provider: DatabaseProvider, connectionString: string) =>
     http.post<DatabaseTestResult>('admin/settings/database/test', { provider, connectionString }),

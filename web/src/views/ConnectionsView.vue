@@ -2,17 +2,27 @@
 import { computed, onMounted, ref } from 'vue'
 import { adminApi } from '@/api'
 import { ApiError, errorMessage } from '@/api/http'
-import type { Connection, ConnectionInput, ConnectionKind } from '@/api/types'
+import type { Connection, ConnectionInput, ConnectionKind, ConnectionTestResult } from '@/api/types'
 import Modal from '@/components/Modal.vue'
 import { useAppStore } from '@/stores/app'
-import { formatDate, kindLabels, protocolLabels } from '@/utils/format'
+import { formatDate, formatMs, kindLabels, protocolLabels } from '@/utils/format'
 
 const app = useAppStore()
 const list = ref<Connection[]>([])
 const loading = ref(true)
 const editing = ref<{ id: string | null; form: ConnectionInput; hasKey: boolean; masked: string | null } | null>(null)
+// 新增 Claude 連線時，順便建立預設模型（Claude 的模型 ID 是固定的，不像 Azure 要自己取部署名稱）
+const claudeModels = [
+  { id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5（建議：準確度與速度平衡）', short: 'sonnet' },
+  { id: 'claude-haiku-5-5', label: 'Claude Haiku 5.5（最快、最便宜）', short: 'haiku' },
+  { id: 'claude-opus-5-5', label: 'Claude Opus 5.5（最強，較慢、較貴）', short: 'opus' },
+]
+const autoModels = ref<string[]>(['claude-sonnet-5-5'])
 const errors = ref<Record<string, string[]>>({})
 const saving = ref(false)
+const testing = ref<string | null>(null)
+const testResult = ref<{ title: string; result: ConnectionTestResult } | null>(null)
+const formTest = ref<ConnectionTestResult | null>(null)
 
 const templates: Record<ConnectionKind, { endpoint: string; hint: string }> = {
   AzureOpenAi: {
@@ -25,7 +35,7 @@ const templates: Record<ConnectionKind, { endpoint: string; hint: string }> = {
   },
   Anthropic: {
     endpoint: 'https://api.anthropic.com',
-    hint: '金鑰在 console.anthropic.com → API Keys。模型 ID 例如 claude-sonnet-5-5。',
+    hint: '金鑰在 platform.claude.com → Settings → API keys（帳號需先購買 API 額度）。建立時可一併建立模型，不用再到「② 模型」頁設定。',
   },
 }
 
@@ -43,6 +53,8 @@ onMounted(load)
 
 function create(kind: ConnectionKind = 'AzureOpenAi') {
   errors.value = {}
+  formTest.value = null
+  autoModels.value = ['claude-sonnet-5-5']
   editing.value = {
     id: null,
     hasKey: false,
@@ -65,6 +77,7 @@ function create(kind: ConnectionKind = 'AzureOpenAi') {
 
 function edit(c: Connection) {
   errors.value = {}
+  formTest.value = null
   editing.value = {
     id: c.id,
     hasKey: c.hasApiKey,
@@ -95,15 +108,85 @@ async function save() {
     const form = { ...editing.value.form }
     // 編輯時金鑰欄位留空 = 不變更
     if (editing.value.id && !form.apiKey) form.apiKey = null
-    await adminApi.saveConnection(editing.value.id, form)
-    app.toast('已儲存連線')
+    const isNew = !editing.value.id
+    const saved = await adminApi.saveConnection(editing.value.id, form)
     editing.value = null
+    if (isNew && saved.kind === 'Anthropic' && autoModels.value.length) {
+      const created = await createClaudeModels(saved.id, saved.name)
+      app.toast(created.length ? `已儲存連線，並建立模型：${created.join('、')}` : '已儲存連線')
+    } else {
+      app.toast('已儲存連線')
+    }
     await load()
   } catch (e) {
     if (e instanceof ApiError) errors.value = e.errors
     app.toast(errorMessage(e), 'error')
   } finally {
     saving.value = false
+  }
+}
+
+async function createClaudeModels(connectionId: string, connectionName: string): Promise<string[]> {
+  const existing = new Set((await adminApi.models()).map((m) => m.name))
+  const created: string[] = []
+  for (const id of autoModels.value) {
+    const short = claudeModels.find((m) => m.id === id)?.short ?? id
+    // 名稱要唯一：先用 claude-sonnet，已被使用就加上連線名稱
+    let name = `claude-${short}`
+    if (existing.has(name)) name = `${connectionName}-${short}`
+    try {
+      await adminApi.saveModel(null, {
+        name,
+        connectionId,
+        modelName: id,
+        temperature: null,
+        maxOutputTokens: 8192,
+        reasoningEffort: null,
+        imageDetail: 'auto',
+        pdfMode: 'Native',
+        pdfDpi: 150,
+        maxPdfPages: 20,
+        maxImageEdge: 2048,
+        maxConcurrency: 4,
+        inputCostPerMillion: null,
+        outputCostPerMillion: null,
+        isEnabled: true,
+        notes: '建立連線時自動建立',
+      })
+      existing.add(name)
+      created.push(name)
+    } catch (e) {
+      app.toast(`建立模型 ${name} 失敗：${errorMessage(e)}`, 'error')
+    }
+  }
+  return created
+}
+
+async function test(c: Connection) {
+  testing.value = c.id
+  try {
+    testResult.value = { title: `測試連線：${c.name}`, result: await adminApi.testConnection(c.id) }
+  } catch (e) {
+    app.toast(errorMessage(e), 'error')
+  } finally {
+    testing.value = null
+  }
+}
+
+// 編輯視窗內：用表單上尚未儲存的內容測試
+async function testForm() {
+  if (!editing.value) return
+  testing.value = 'form'
+  formTest.value = null
+  try {
+    const form = { ...editing.value.form }
+    if (!form.apiKey) form.apiKey = null
+    formTest.value = await adminApi.testConnectionInput(editing.value.id, form)
+  } catch (e) {
+    if (e instanceof ApiError) errors.value = e.errors
+    app.toast(errorMessage(e), 'error')
+  } finally {
+    testing.value = null
   }
 }
 
@@ -123,7 +206,7 @@ async function remove(c: Connection) {
   <div class="page">
     <div class="page-head">
       <div>
-        <h1>模型連線</h1>
+        <h1>連線</h1>
         <div class="sub">模型服務的端點與認證。金鑰加密保存，畫面上只顯示末四碼。</div>
       </div>
       <div class="actions">
@@ -153,7 +236,10 @@ async function remove(c: Connection) {
             <td class="num">{{ c.modelCount }}</td>
             <td><span class="badge" :class="c.isEnabled ? 'ok' : ''">{{ c.isEnabled ? '啟用' : '停用' }}</span></td>
             <td class="small muted">{{ formatDate(c.updatedAt) }}</td>
-            <td @click.stop><button class="btn ghost sm danger" @click="remove(c)">刪除</button></td>
+            <td class="row" @click.stop>
+              <button class="btn sm" :disabled="testing === c.id" @click="test(c)">{{ testing === c.id ? '測試中…' : '測試連線' }}</button>
+              <button class="btn ghost sm danger" @click="remove(c)">刪除</button>
+            </td>
           </tr>
           <tr v-if="!loading && list.length === 0">
             <td colspan="9" class="empty">還沒有連線。先新增 Azure OpenAI、Foundry 或 Claude 的連線，再到「模型」設定要使用的模型。</td>
@@ -230,11 +316,58 @@ async function remove(c: Connection) {
         <label>備註</label>
         <input v-model="editing.form.notes" />
       </div>
+      <div v-if="!editing.id && kind === 'Anthropic'" class="field auto-models">
+        <div class="label">同時建立模型（之後可在「② 模型」頁增減）</div>
+        <label v-for="m in claudeModels" :key="m.id" class="check">
+          <input v-model="autoModels" type="checkbox" :value="m.id" /> {{ m.label }}
+        </label>
+        <span class="hint">勾選的模型會在儲存連線時一起建立（PDF 原生處理），就不用再到「② 模型」頁設定。</span>
+      </div>
       <label class="check"><input v-model="editing.form.isEnabled" type="checkbox" /> 啟用</label>
+      <div v-if="formTest" style="margin-top: 14px">
+        <div class="notice" :class="formTest.ok ? 'ok' : 'error'">{{ formTest.message }}（{{ formatMs(formTest.latencyMs) }}）</div>
+        <div v-if="formTest.models.length" class="models">
+          <span v-for="m in formTest.models" :key="m" class="badge mono">{{ m }}</span>
+        </div>
+      </div>
       <template #footer>
+        <button class="btn" :disabled="testing === 'form'" @click="testForm">{{ testing === 'form' ? '測試中…' : '測試連線' }}</button>
+        <span class="spacer" />
         <button class="btn" @click="editing = null">取消</button>
         <button class="btn primary" :disabled="saving" @click="save">儲存</button>
       </template>
     </Modal>
+
+    <Modal v-if="testResult" :title="testResult.title" @close="testResult = null">
+      <div class="notice" :class="testResult.result.ok ? 'ok' : 'error'" style="margin-bottom: 12px">{{ testResult.result.message }}</div>
+      <dl class="kv" style="margin-bottom: 12px">
+        <dt>耗時</dt><dd>{{ formatMs(testResult.result.latencyMs) }}</dd>
+        <dt>HTTP 狀態</dt><dd>{{ testResult.result.statusCode ?? '—' }}</dd>
+      </dl>
+      <template v-if="testResult.result.models.length">
+        <h3 style="margin-bottom: 6px">可用的模型 / 部署</h3>
+        <div class="faint small" style="margin-bottom: 8px">建立模型時，「部署名稱 / 模型 ID」可以填這裡列出的名稱。</div>
+        <div class="models">
+          <span v-for="m in testResult.result.models" :key="m" class="badge mono">{{ m }}</span>
+        </div>
+      </template>
+    </Modal>
   </div>
 </template>
+
+<style scoped>
+.auto-models {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel-2);
+}
+.models {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+</style>

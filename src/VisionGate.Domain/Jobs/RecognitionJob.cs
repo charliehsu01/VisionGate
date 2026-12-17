@@ -70,6 +70,15 @@ public sealed class RecognitionJob
 
     public string? ValidationErrorsJson { get; set; }
 
+    /// <summary>整體信心分數（0–1）；未啟用或沒有結果時為 null。</summary>
+    public double? Confidence { get; set; }
+
+    /// <summary>是否需要人工複核（信心低於門檻、結構不符…）。</summary>
+    public bool? NeedsReview { get; set; }
+
+    /// <summary>信心分數明細（JSON，見 ConfidenceReport）。</summary>
+    public string? ConfidenceJson { get; set; }
+
     public string? ErrorCode { get; set; }
 
     public string? Error { get; set; }

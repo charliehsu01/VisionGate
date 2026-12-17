@@ -94,10 +94,10 @@ async function regenerate(c: Client) {
 }
 
 async function regenerateCallback(c: Client) {
-  if (!confirm(`重新產生「${c.name}」的回呼簽章密鑰？`)) return
+  if (!confirm(`重新產生「${c.name}」的通知簽章密鑰？`)) return
   try {
     const r = await adminApi.regenerateCallbackSecret(c.id)
-    secret.value = { title: `「${c.name}」的回呼簽章密鑰`, apiKey: null, callbackSecret: r.callbackSecret }
+    secret.value = { title: `「${c.name}」的通知簽章密鑰`, apiKey: null, callbackSecret: r.callbackSecret }
   } catch (e) {
     app.toast(errorMessage(e), 'error')
   }
@@ -140,7 +140,7 @@ function toggleRecognizer(code: string, on: boolean) {
     <div class="card">
       <table class="table">
         <thead>
-          <tr><th>名稱</th><th>金鑰</th><th>可用辨識</th><th class="num">進行中上限</th><th class="num">每分鐘</th><th>超量時</th><th>回呼</th><th>最後使用</th><th></th></tr>
+          <tr><th>名稱</th><th>金鑰</th><th>可用辨識</th><th class="num">進行中上限</th><th class="num">每分鐘</th><th>超量時</th><th>結果通知</th><th>最後使用</th><th></th></tr>
         </thead>
         <tbody>
           <tr v-for="c in list" :key="c.id" class="clickable" @click="edit(c)">
@@ -214,9 +214,9 @@ function toggleRecognizer(code: string, on: boolean) {
       </div>
 
       <div class="field">
-        <label>回呼網址（選填）</label>
+        <label>結果通知網址（Webhook，選填）</label>
         <input v-model="editing.form.callbackUrl" placeholder="https://erp.example.com/hooks/visiongate" />
-        <span class="hint">非同步工作完成後 POST 結果到此網址，帶 X-VisionGate-Signature（HMAC-SHA256）標頭。</span>
+        <span class="hint">你的系統上用來「接收辨識結果」的網址：非同步工作完成後，VisionGate 會主動 POST 結果到這裡（帶 X-VisionGate-Signature 簽章）。這不是限制誰能呼叫 VisionGate；留空表示由呼叫端自行查詢結果。</span>
         <span v-if="errors.callbackUrl" class="error">{{ errors.callbackUrl[0] }}</span>
       </div>
       <label class="check"><input v-model="editing.form.allowModelOverride" type="checkbox" /> 允許呼叫端指定模型（model 欄位）</label><br />
@@ -240,7 +240,7 @@ function toggleRecognizer(code: string, on: boolean) {
         <span class="hint">呼叫時放在 <code>X-Api-Key</code> 標頭，或 <code>Authorization: Bearer …</code>。</span>
       </div>
       <div v-if="secret.callbackSecret" class="field">
-        <label>回呼簽章密鑰</label>
+        <label>通知簽章密鑰</label>
         <div class="row">
           <input :value="secret.callbackSecret" readonly class="mono" />
           <button class="btn" @click="copy(secret.callbackSecret)">複製</button>

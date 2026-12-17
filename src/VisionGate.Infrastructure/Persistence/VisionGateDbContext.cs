@@ -137,6 +137,7 @@ public sealed class VisionGateDbContext(DbContextOptions<VisionGateDbContext> op
             e.HasIndex(x => new { x.RecognizerCode, x.CreatedAt });
             e.HasIndex(x => new { x.ClientAppId, x.CreatedAt });
             e.HasIndex(x => new { x.InstanceName, x.Status });
+            e.HasIndex(x => new { x.NeedsReview, x.CreatedAt });
         });
 
         b.Entity<AppUser>(e =>

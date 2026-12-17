@@ -44,7 +44,7 @@ public sealed class ClientApp
     /// <summary>非同步工作完成後通知的網址（POST JSON）；留空不通知。只能由管理員設定，避免 SSRF。</summary>
     public string? CallbackUrl { get; set; }
 
-    /// <summary>回呼簽章用的密鑰（加密保存）。</summary>
+    /// <summary>結果通知簽章用的密鑰（加密保存）。</summary>
     public string? CallbackSecretProtected { get; set; }
 
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;

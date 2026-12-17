@@ -22,10 +22,18 @@ web/dist/
 src/VisionGate.Api/wwwroot/*
 !src/VisionGate.Api/wwwroot/.gitkeep
 
-# 機密
+# 機密（API 金鑰、連線字串、憑證都不要進版控）
 .env
 .env.*
 !.env.example
+appsettings.*.local.json
+appsettings.Production.json
+secrets.json
+*.pfx
+*.p12
+*.pem
+*.key
+**/keys/
 
 .DS_Store
 Thumbs.db

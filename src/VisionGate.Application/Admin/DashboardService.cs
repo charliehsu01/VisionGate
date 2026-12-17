@@ -5,7 +5,7 @@ using VisionGate.Domain.Jobs;
 
 namespace VisionGate.Application.Admin;
 
-public sealed record DashboardTotals(int Total, int Succeeded, int Failed, int Canceled, int InProgress, double? AvgDurationMs, double? P95DurationMs, long InputTokens, long OutputTokens, decimal? EstimatedCost);
+public sealed record DashboardTotals(int Total, int Succeeded, int Failed, int Canceled, int InProgress, int NeedsReview, double? AvgConfidence, double? AvgDurationMs, double? P95DurationMs, long InputTokens, long OutputTokens, decimal? EstimatedCost);
 
 public sealed record HourBucket(DateTimeOffset Hour, int Succeeded, int Failed);
 
@@ -40,10 +40,13 @@ public sealed class DashboardService(IAppDbContext db, JobQueue queue, ModelLimi
                 j.OutputTokens,
                 j.EstimatedCost,
                 j.CreatedAt,
+                j.NeedsReview,
+                j.Confidence,
             })
             .ToListAsync(ct);
 
         var durations = rows.Where(r => r.DurationMs is not null).Select(r => (double)r.DurationMs!.Value).OrderBy(d => d).ToList();
+        var confidences = rows.Where(r => r.Confidence is not null).Select(r => r.Confidence!.Value).ToList();
         var costs = rows.Where(r => r.EstimatedCost is not null).Select(r => r.EstimatedCost!.Value).ToList();
         var totals = new DashboardTotals(
             rows.Count,
@@ -51,6 +54,8 @@ public sealed class DashboardService(IAppDbContext db, JobQueue queue, ModelLimi
             rows.Count(r => r.Status == JobStatus.Failed),
             rows.Count(r => r.Status == JobStatus.Canceled),
             rows.Count(r => r.Status is JobStatus.Queued or JobStatus.Running),
+            rows.Count(r => r.NeedsReview == true),
+            confidences.Count == 0 ? null : confidences.Average(),
             durations.Count == 0 ? null : durations.Average(),
             durations.Count == 0 ? null : durations[(int)Math.Min(durations.Count - 1, Math.Ceiling(durations.Count * 0.95) - 1)],
             rows.Sum(r => (long)r.InputTokens),

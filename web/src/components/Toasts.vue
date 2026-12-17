@@ -25,12 +25,12 @@ const app = useAppStore()
   padding: 10px 14px;
   border-radius: 6px;
   color: #fff;
-  background: #0f172a;
-  box-shadow: 0 6px 20px rgb(15 23 42 / 25%);
+  background: var(--toast-bg);
+  box-shadow: 0 6px 20px rgb(0 0 0 / 22%);
   font-size: 13px;
 }
 .toast.ok {
-  background: #0f766e;
+  background: var(--accent);
 }
 .toast.error {
   background: #b91c1c;

@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { adminApi } from '@/api'
 import { errorMessage } from '@/api/http'
 import type { Client, JobDetail, JobSource, JobStatus, JobSummary, RecognizerSummary } from '@/api/types'
+import ConfidenceView from '@/components/ConfidenceView.vue'
 import JsonView from '@/components/JsonView.vue'
 import Modal from '@/components/Modal.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
@@ -21,12 +22,13 @@ const pageSize = 50
 const loading = ref(false)
 const recognizers = ref<RecognizerSummary[]>([])
 const clients = ref<Client[]>([])
-const filter = ref<{ status: JobStatus | ''; source: JobSource | ''; recognizer: string; clientAppId: string; range: string }>({
+const filter = ref<{ status: JobStatus | ''; source: JobSource | ''; recognizer: string; clientAppId: string; range: string; review: string }>({
   status: (route.query.status as JobStatus) ?? '',
   source: '',
   recognizer: '',
   clientAppId: '',
   range: '24h',
+  review: route.query.review === '1' ? 'true' : '',
 })
 const detail = ref<JobDetail | null>(null)
 let timer: number | undefined
@@ -46,6 +48,7 @@ async function load() {
       recognizer: filter.value.recognizer || undefined,
       clientAppId: filter.value.clientAppId || undefined,
       from: fromDate(filter.value.range),
+      needsReview: filter.value.review || undefined,
       page: page.value,
       pageSize,
     })
@@ -132,6 +135,11 @@ onUnmounted(() => window.clearInterval(timer))
         <option value="">所有呼叫端</option>
         <option v-for="c in clients" :key="c.id" :value="c.id">{{ c.name }}</option>
       </select>
+      <select v-model="filter.review">
+        <option value="">全部信心</option>
+        <option value="true">只看待複核</option>
+        <option value="false">不需複核</option>
+      </select>
       <select v-model="filter.source">
         <option value="">API + 測試台</option>
         <option value="Api">只看 API</option>
@@ -144,7 +152,7 @@ onUnmounted(() => window.clearInterval(timer))
         <thead>
           <tr>
             <th>時間</th><th>辨識</th><th>呼叫端</th><th>狀態</th><th>模型</th><th>模式</th>
-            <th class="num">檔案</th><th class="num">排隊</th><th class="num">耗時</th><th class="num">Token</th>
+            <th class="num">信心</th><th class="num">檔案</th><th class="num">排隊</th><th class="num">耗時</th><th class="num">Token</th>
           </tr>
         </thead>
         <tbody>
@@ -155,12 +163,17 @@ onUnmounted(() => window.clearInterval(timer))
             <td><StatusBadge :status="j.status" :valid="j.isValid" /></td>
             <td class="small">{{ j.modelName ?? '—' }}</td>
             <td class="small">{{ j.source === 'Playground' ? '測試台' : j.synchronous ? '同步' : '非同步' }}</td>
+            <td class="num small">
+              <template v-if="j.confidence !== null">{{ (j.confidence * 100).toFixed(0) }}</template>
+              <span v-else class="faint">—</span>
+              <span v-if="j.needsReview" class="badge warn" style="margin-left: 4px">待複核</span>
+            </td>
             <td class="num small">{{ j.fileCount }}（{{ formatBytes(j.totalBytes) }}）</td>
             <td class="num small">{{ formatMs(j.queueMs) }}</td>
             <td class="num small">{{ formatMs(j.durationMs) }}</td>
             <td class="num small">{{ j.inputTokens + j.outputTokens || '—' }}</td>
           </tr>
-          <tr v-if="!loading && items.length === 0"><td colspan="10" class="empty">沒有符合條件的紀錄。</td></tr>
+          <tr v-if="!loading && items.length === 0"><td colspan="11" class="empty">沒有符合條件的紀錄。</td></tr>
         </tbody>
       </table>
       <div class="row pager">
@@ -197,7 +210,7 @@ onUnmounted(() => window.clearInterval(timer))
           <dd>輸入 {{ detail.summary.inputTokens }}・輸出 {{ detail.summary.outputTokens }}</dd>
           <dt>估算成本</dt>
           <dd>{{ formatCost(detail.summary.estimatedCost) }}</dd>
-          <dt>回呼</dt>
+          <dt>結果通知</dt>
           <dd class="small">{{ detail.callbackStatus ?? '—' }}</dd>
         </dl>
       </div>
@@ -206,6 +219,7 @@ onUnmounted(() => window.clearInterval(timer))
         <code>{{ detail.summary.errorCode }}</code>　{{ detail.summary.error }}
       </div>
       <div v-for="w in detail.warnings" :key="w" class="notice warn" style="margin-bottom: 10px">{{ w }}</div>
+      <ConfidenceView v-if="detail.confidenceDetail" :report="detail.confidenceDetail" />
 
       <h3 style="margin: 12px 0 6px">檔案</h3>
       <table class="table">

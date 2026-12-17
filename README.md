@@ -5,8 +5,9 @@
 - **辨識設定**：每個辨識有一個呼叫代碼（例如 `receipt`），包含提示詞、參數、**輸出結構（JSON Schema）**、要用哪些模型。有草稿 / 發佈 / 版本，可切回舊版。
 - **多模型**：Azure OpenAI、Microsoft Foundry（OpenAI 系列、開源模型、Claude）、Anthropic Claude。可設備援順序：第一個模型失敗就換下一個。
 - **圖片與 PDF**：PNG / JPEG / GIF / WebP / PDF。PDF 依模型設定直接送出（Claude）或在伺服器轉成圖片（GPT 等）。
-- **結構化輸出**：OpenAI 走 `json_schema`、Claude 走強制工具呼叫；回來後再驗證一次，不符合就把錯誤回饋給模型修正。
-- **同步 / 非同步 + 流量控制**：所有辨識都先進佇列；每個呼叫端可設「進行中上限」「每分鐘上限」與超量時「立即拒絕（429）」或「等候空位」。完成可回呼通知（HMAC 簽章）。
+- **結構化輸出**：OpenAI 走 `response_format: json_schema`、Claude 走 `output_config.format: json_schema`；回來後再驗證一次，不符合就把錯誤回饋給模型修正。
+- **信心分數與人工複核**：模型同時回報整體信心與沒把握的欄位，放在回應的 `confidence`（與 `result` 分開，不影響輸出結構）；低於門檻標記 `needsReview`，可在紀錄中篩選待複核。
+- **同步 / 非同步 + 流量控制**：所有辨識都先進佇列；每個呼叫端可設「進行中上限」「每分鐘上限」與超量時「立即拒絕（429）」或「等候空位」。完成後可主動通知結果（Webhook，HMAC 簽章）。
 - **不保存檔案**：檔案只存在記憶體，處理完即釋放；紀錄只留檔名、大小、頁數。
 - **管理介面**：連線、模型、辨識設定、測試台（多模型並排比較）、呼叫端金鑰、辨識紀錄、總覽、系統設定。
 - **資料庫**：預設 SQLite（免安裝），可在介面上切換到遠端 SQL Server。
@@ -23,15 +24,18 @@
 
 ## 快速開始
 
-需要 [.NET 10 SDK](https://dotnet.microsoft.com/download) 與 Node.js 20.19+。
+需要 [.NET 10 SDK](https://dotnet.microsoft.com/download) 與 Node.js 20.19+。所有指令都在專案根目錄：
 
-```bash
-# macOS / Linux
-./dev.sh
+| 動作 | macOS / Linux | Windows |
+| --- | --- | --- |
+| 啟動（前後端一起） | `bash dev.sh` | 雙擊 `dev.bat`（或 `.\dev.ps1`） |
+| 停止 | `bash stop.sh` | 雙擊 `stop.bat` |
+| 重新啟動 | `bash restart.sh` | 雙擊 `restart.bat` |
+| 打包 | `bash publish.sh [linux-x64 \| osx-arm64 \| win-x64]` | `.\publish.ps1 [-Runtime win-x64]` |
+| 打包 IIS 部署檔 | `bash publish-iis.sh` | `.\publish-iis.ps1 [-Deploy D:\VisionGate]` |
+| 產生資料庫 migration | `bash add-migration.sh <名稱>` | `.\add-migration.ps1 <名稱>` |
 
-# Windows（PowerShell）
-.\dev.ps1
-```
+`dev` 會先檢查 .NET / Node.js 版本與 port（5090、5173）是否被佔用；被佔用時改用 `restart`。Ctrl+C 會一起停止前後端。
 
 - 管理介面：http://localhost:5173（開發模式，API 自動轉到 :5090）
 - 預設帳號：`admin` / `VisionGate@admin`，第一次登入會要求修改密碼（可用 `.env` 的 `VISIONGATE_ADMIN_USERNAME` / `VISIONGATE_ADMIN_PASSWORD` 改預設值）
@@ -39,8 +43,8 @@
 
 ### 第一次使用
 
-1. **模型連線**：新增 Azure OpenAI / Foundry / Claude 連線，填端點與金鑰（或 Entra ID）。
-2. **模型**：在連線上新增模型（Azure 填部署名稱，Claude 填模型 ID），按「測試」確認可用。
+1. **① 連線**：新增 Azure OpenAI / Foundry / Claude 連線，填端點與金鑰（或 Entra ID），按「測試連線」確認。Claude 連線可在建立時一併建立模型，直接跳到第 3 步。
+2. **② 模型**：在連線上新增模型（Azure 填部署名稱，Claude 填模型 ID），按「測試」確認可用。
 3. **辨識設定**：系統內建一個範例 `receipt`。到「模型」分頁加入模型 → 「在測試台試用」→ 沒問題就「發佈」。
 4. **呼叫端**：新增呼叫端取得 API 金鑰（只顯示一次）。
 5. 呼叫：
@@ -52,7 +56,7 @@ curl -X POST http://localhost:5090/api/v1/recognize/receipt \
   -F 'params={"language":"zh-TW"}'
 ```
 
-管理介面的「API 說明」頁有完整的呼叫方式、回應格式、錯誤碼與回呼驗證範例；OpenAPI 規格在 `/openapi/v1.json`。
+管理介面的「API 說明」頁有完整的呼叫方式、回應格式、錯誤碼與結果通知（Webhook）驗證範例；OpenAPI 規格在 `/openapi/v1.json`。
 
 ---
 
@@ -106,26 +110,28 @@ curl -X POST http://localhost:5090/api/v1/recognize/receipt \
 兩種資料庫各有自己的 migration 專案（`src/VisionGate.Migrations.Sqlite`、`src/VisionGate.Migrations.SqlServer`）。修改實體後同時產生兩份：
 
 ```bash
-scripts/add-migration.sh <名稱>      # macOS / Linux
-scripts\add-migration.ps1 <名稱>     # Windows
+bash add-migration.sh <名稱>      # macOS / Linux
+.\add-migration.ps1 <名稱>        # Windows
 ```
 
-> 專案剛建立時還沒有 migration，啟動時會改用 `EnsureCreated` 直接建表。正式使用前請先執行一次 `scripts/add-migration.sh InitialCreate` 並提交產生的檔案，之後的結構變更才能自動升級。
+> 專案剛建立時還沒有 migration，啟動時會改用 `EnsureCreated` 直接建表。正式使用前請先執行一次 `bash add-migration.sh InitialCreate` 並提交產生的檔案，之後的結構變更才能自動升級。
 
 ---
 
 ## 部署
 
 ```bash
-scripts/publish.sh              # 與平台無關（需安裝 .NET 10 Runtime）→ publish/VisionGate
-scripts/publish.sh linux-x64    # 自含版本（免安裝 Runtime）
-scripts\publish.ps1 -Runtime win-x64
+bash publish.sh                 # 與平台無關（需安裝 .NET 10 Runtime）→ publish/VisionGate
+bash publish.sh linux-x64       # 自含版本（免安裝 Runtime）
+bash publish-iis.sh             # IIS 部署包 → publish/VisionGate-iis.zip（可在 Mac 上打包）
+.\publish.ps1 -Runtime win-x64  # Windows 自含版本
+.\publish-iis.ps1 -Deploy D:\VisionGate   # 在 IIS 主機上直接部署（保留 App_Data 與 .env）
 ```
 
 | 方式 | 說明 |
 | --- | --- |
-| **IIS** | 安裝 ASP.NET Core Hosting Bundle（.NET 10），把 `publish/VisionGate` 設為站台或虛擬目錄。`web.config` 已設定資料放在 `App_Data`、上傳上限 200 MB。應用程式集區設為「沒有受控碼」。 |
-| **Windows 服務** | `scripts\publish.ps1 -Runtime win-x64`，在輸出資料夾以系統管理員執行 `install-windows-service.ps1`。 |
+| **IIS** | 安裝 ASP.NET Core Hosting Bundle（.NET 10），用 `publish-iis` 產生的部署包，解壓到站台或虛擬目錄。`web.config` 已設定資料放在 `App_Data`、上傳上限 200 MB。應用程式集區設為「沒有受控碼」。 |
+| **Windows 服務** | `.\publish.ps1 -Runtime win-x64`，在輸出資料夾以系統管理員執行 `install-windows-service.ps1`。 |
 | **Linux systemd** | 複製到 `/opt/visiongate`，使用 `deploy/visiongate.service`（資料在 `/var/lib/visiongate`）。 |
 | **Docker** | `docker compose up -d --build`，資料存在 volume `visiongate-data`。 |
 
@@ -165,7 +171,7 @@ VisionGate/
 │   │   ├── Persistence/                   DbContext（SQLite / SQL Server）、資料庫設定、初始化
 │   │   ├── Providers/                     OpenAI Chat Completions、Anthropic Messages、Entra ID
 │   │   ├── Documents/                     PDF 轉圖（PDFium）、圖片縮放（SkiaSharp）
-│   │   ├── Jobs/                          工作分派、回呼、紀錄清除
+│   │   ├── Jobs/                          工作分派、結果通知、紀錄清除
 │   │   └── Security/                      金鑰加密
 │   ├── VisionGate.Migrations.Sqlite/      SQLite migration
 │   ├── VisionGate.Migrations.SqlServer/   SQL Server migration
@@ -173,7 +179,9 @@ VisionGate/
 ├── web/                                   Vue 3 管理介面（build 輸出到 Api/wwwroot）
 ├── tests/VisionGate.UnitTests/
 ├── deploy/                                systemd、Windows 服務
-└── scripts/                               migration、打包
+├── dev / stop / restart (.sh .ps1 .bat)   啟動、停止、重新啟動
+├── publish / publish-iis (.sh .ps1)       打包
+└── add-migration (.sh .ps1)               產生資料庫 migration
 ```
 
 ## 開發指令

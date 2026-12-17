@@ -14,16 +14,17 @@ const router = useRouter()
 const logo = new URL('favicon.svg', document.baseURI).toString()
 const showShell = computed(() => !route.meta.public && !!app.me)
 
+// 依設定流程排列：連線 → 模型 → 辨識設定 → 測試台
 const nav = [
+  { section: '', items: [{ to: '/', label: '總覽', icon: '◧' }] },
+  { section: '模型', items: [
+    { to: '/connections', label: '① 連線', icon: '⇄' },
+    { to: '/models', label: '② 模型', icon: '◆' },
+  ] },
   { section: '辨識', items: [
-    { to: '/', label: '總覽', icon: '◧' },
-    { to: '/recognizers', label: '辨識設定', icon: '◎' },
+    { to: '/recognizers', label: '③ 辨識設定', icon: '◎' },
     { to: '/playground', label: '測試台', icon: '▶' },
     { to: '/jobs', label: '辨識紀錄', icon: '☰' },
-  ] },
-  { section: '模型', items: [
-    { to: '/models', label: '模型', icon: '◆' },
-    { to: '/connections', label: '模型連線', icon: '⇄' },
   ] },
   { section: '整合', items: [
     { to: '/clients', label: '呼叫端', icon: '⚿' },
@@ -79,7 +80,7 @@ async function logout() {
       </div>
       <nav>
         <div v-for="g in nav" :key="g.section" class="group">
-          <div class="section">{{ g.section }}</div>
+          <div v-if="g.section" class="section">{{ g.section }}</div>
           <RouterLink v-for="i in g.items" :key="i.to" :to="i.to" class="item" :class="{ active: isActive(i.to) }">
             <span class="ic">{{ i.icon }}</span>{{ i.label }}
           </RouterLink>
@@ -135,7 +136,8 @@ async function logout() {
 .side {
   display: flex;
   flex-direction: column;
-  background: var(--side);
+  background: var(--side-bg);
+  border-right: 1px solid var(--side-border);
   color: var(--side-text);
   overflow-y: auto;
 }
@@ -150,14 +152,14 @@ async function logout() {
   height: 30px;
 }
 .brand .name {
-  color: #fff;
+  color: var(--side-heading);
   font-weight: 700;
   font-size: 15px;
   letter-spacing: 0.02em;
 }
 .brand .tag {
   font-size: 11px;
-  color: #64748b;
+  color: var(--side-muted);
 }
 nav {
   flex: 1;
@@ -168,7 +170,7 @@ nav {
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.08em;
-  color: #64748b;
+  color: var(--side-muted);
 }
 .item {
   display: flex;
@@ -180,36 +182,38 @@ nav {
   font-size: 13.5px;
 }
 .item:hover {
-  background: var(--side-2);
+  background: var(--side-hover);
   text-decoration: none;
 }
 .item.active {
-  background: #134e4a;
-  color: #fff;
+  background: var(--side-active-bg);
+  color: var(--side-active-text);
+  font-weight: 600;
+  box-shadow: inset 3px 0 0 var(--side-active-bar);
 }
 .ic {
   width: 16px;
   text-align: center;
-  color: var(--accent-2);
+  color: var(--side-icon);
 }
 .user {
   display: flex;
   align-items: center;
   gap: 4px;
   padding: 12px 12px 14px;
-  border-top: 1px solid var(--side-2);
+  border-top: 1px solid var(--side-border);
 }
 .user .who {
   flex: 1;
   min-width: 0;
-  color: #fff;
+  color: var(--side-heading);
   font-size: 13px;
 }
 .user .btn {
   color: var(--side-text);
 }
 .user .btn:hover {
-  background: var(--side-2);
+  background: var(--side-hover);
 }
 .main {
   overflow-y: auto;

@@ -95,6 +95,15 @@ public sealed class ProviderException(string message, int? statusCode = null, bo
     public bool Retryable { get; } = retryable;
 }
 
+/// <summary>連線測試結果。Models 為服務端回報的可用模型 / 部署（有提供時）。</summary>
+public sealed record ConnectionTestResult(bool Ok, string Message, int LatencyMs, int? StatusCode, IReadOnlyList<string> Models);
+
+/// <summary>測試連線（不需要模型）：呼叫服務的「列出模型」API，確認網址可達、認證有效。</summary>
+public interface IConnectionTester
+{
+    Task<ConnectionTestResult> TestAsync(ModelConnection connection, string? apiKey, CancellationToken ct);
+}
+
 // =====================================================================
 // 文件轉換（PDF 轉圖、圖片縮小）
 // =====================================================================
@@ -111,7 +120,7 @@ public interface IDocumentConverter
 }
 
 // =====================================================================
-// 非同步工作回呼
+// 非同步工作完成通知（Webhook）
 // =====================================================================
 
 public interface ICallbackQueue

@@ -49,18 +49,18 @@ async function copy() {
   opacity: 0.85;
 }
 .json :deep(.k) {
-  color: #7dd3fc;
+  color: var(--code-key);
 }
 .json :deep(.s) {
-  color: #a7f3d0;
+  color: var(--code-str);
 }
 .json :deep(.n) {
-  color: #fcd34d;
+  color: var(--code-num);
 }
 .json :deep(.b) {
-  color: #f9a8d4;
+  color: var(--code-bool);
 }
 .json :deep(.z) {
-  color: #94a3b8;
+  color: var(--code-null);
 }
 </style>

@@ -97,6 +97,7 @@ public sealed class PlanBuilder(IAppDbContext db, IDocumentConverter converter)
         return new ExecutionPlan(
             recognizer.Id, recognizer.Code, version.Status == VersionStatus.Draft ? 0 : version.Version,
             version.SystemPrompt ?? "", userPrompt, schema, version.StrictSchema, version.ModelStrategy,
-            Math.Clamp(version.RepairAttempts, 0, 3), models, summaries, values);
+            Math.Clamp(version.RepairAttempts, 0, 3), models, summaries, values,
+            version.ConfidenceEnabled, Math.Clamp(version.ReviewThreshold, 0, 1));
     }
 }

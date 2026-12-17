@@ -67,7 +67,7 @@ public static class PublicEndpoints
             return Results.Accepted(JobUrl(http, job.Id), JobService.ToPublic(job));
         })
         .WithSummary("建立非同步辨識工作")
-        .WithDescription("立即回 202 與工作編號。完成後可查詢 GET /api/v1/jobs/{id}，或由呼叫端設定的回呼網址接收結果。")
+        .WithDescription("立即回 202 與工作編號。完成後可查詢 GET /api/v1/jobs/{id}，或由呼叫端設定的結果通知網址接收結果。")
         .DisableAntiforgery();
 
         v1.MapGet("/jobs/{id:guid}", async (Guid id, HttpContext http, JobService jobs, CancellationToken ct) =>

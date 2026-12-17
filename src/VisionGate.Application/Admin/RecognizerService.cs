@@ -33,6 +33,8 @@ public sealed record VersionDto(
     IReadOnlyList<Guid> ModelIds,
     int RepairAttempts,
     int MaxFiles,
+    bool ConfidenceEnabled,
+    double ReviewThreshold,
     string? Notes,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
@@ -61,7 +63,9 @@ public sealed record VersionInput(
     IReadOnlyList<Guid>? ModelIds,
     int RepairAttempts,
     int MaxFiles,
-    string? Notes);
+    string? Notes,
+    bool ConfidenceEnabled = true,
+    double ReviewThreshold = 0.8);
 
 /// <summary>
 /// 辨識設定與版本管理。編輯一律作用在草稿；發佈後草稿變成新版本、原版本封存。
@@ -181,6 +185,8 @@ public sealed partial class RecognizerService(IAppDbContext db)
         draft.ModelIdsJson = AppJson.Serialize(modelIds);
         draft.RepairAttempts = Math.Clamp(input.RepairAttempts, 0, 3);
         draft.MaxFiles = Math.Clamp(input.MaxFiles, 1, 500);
+        draft.ConfidenceEnabled = input.ConfidenceEnabled;
+        draft.ReviewThreshold = Math.Round(Math.Clamp(input.ReviewThreshold, 0, 1), 2);
         draft.Notes = input.Notes;
         draft.UpdatedAt = DateTimeOffset.UtcNow;
         r.UpdatedAt = DateTimeOffset.UtcNow;
@@ -220,6 +226,8 @@ public sealed partial class RecognizerService(IAppDbContext db)
             ModelIdsJson = basis?.ModelIdsJson ?? "[]",
             RepairAttempts = basis?.RepairAttempts ?? 1,
             MaxFiles = basis?.MaxFiles ?? 10,
+            ConfidenceEnabled = basis?.ConfidenceEnabled ?? true,
+            ReviewThreshold = basis?.ReviewThreshold ?? 0.8,
         };
         db.RecognizerVersions.Add(draft);
         return draft;
@@ -291,6 +299,7 @@ public sealed partial class RecognizerService(IAppDbContext db)
     public static VersionDto ToDto(RecognizerVersion v) => new(
         v.Id, v.Version, v.Status, v.SystemPrompt, v.UserPromptTemplate,
         ParameterRules.Parse(v.ParametersJson), AppJson.ParseNode(v.OutputSchemaJson), v.StrictSchema, v.ModelStrategy,
-        AppJson.Deserialize<List<Guid>>(v.ModelIdsJson, []) ?? [], v.RepairAttempts, v.MaxFiles, v.Notes,
+        AppJson.Deserialize<List<Guid>>(v.ModelIdsJson, []) ?? [], v.RepairAttempts, v.MaxFiles,
+        v.ConfidenceEnabled, v.ReviewThreshold, v.Notes,
         v.CreatedAt, v.UpdatedAt, v.PublishedAt);
 }

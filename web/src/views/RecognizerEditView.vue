@@ -20,7 +20,7 @@ const schemaText = ref('')
 const schemaError = ref('')
 const optionsText = ref<string[]>([])
 const errors = ref<Record<string, string[]>>({})
-const tab = ref<'prompt' | 'params' | 'schema' | 'models' | 'info'>('prompt')
+const tab = ref<'info' | 'prompt' | 'params' | 'schema' | 'models'>('info')
 const saving = ref(false)
 let snapshot = ''
 
@@ -49,6 +49,8 @@ function fill(d: RecognizerDetail) {
     modelIds: [...v.modelIds],
     repairAttempts: v.repairAttempts,
     maxFiles: v.maxFiles,
+    confidenceEnabled: v.confidenceEnabled,
+    reviewThreshold: v.reviewThreshold,
     notes: v.notes,
   }
   schemaText.value = prettyJson(v.outputSchema)
@@ -279,11 +281,11 @@ const statusText: Record<string, string> = { Draft: '草稿', Published: '對外
     <div class="layout">
       <div class="card">
         <div class="tabs">
+          <button :class="{ active: tab === 'info' }" @click="tab = 'info'">基本資料</button>
           <button :class="{ active: tab === 'prompt' }" @click="tab = 'prompt'">提示詞</button>
           <button :class="{ active: tab === 'params' }" @click="tab = 'params'">參數（{{ form.parameters.length }}）</button>
           <button :class="{ active: tab === 'schema' }" @click="tab = 'schema'">輸出結構</button>
           <button :class="{ active: tab === 'models' }" @click="tab = 'models'">模型（{{ form.modelIds.length }}）</button>
-          <button :class="{ active: tab === 'info' }" @click="tab = 'info'">基本資料</button>
         </div>
         <fieldset class="card-body" :disabled="readOnly && tab !== 'info'">
           <!-- 提示詞 -->
@@ -371,7 +373,7 @@ const statusText: Record<string, string> = { Draft: '草稿', Published: '對外
                 <div class="faint small" style="margin-top: 10px; line-height: 1.7">
                   • 欄位的 <code>description</code> 會傳給模型，寫清楚格式要求效果最好。<br />
                   • 允許空值請用 <code>"type": ["string", "null"]</code>。<br />
-                  • Azure OpenAI 走 <code>json_schema</code> 結構化輸出；Claude 走強制工具呼叫。<br />
+                  • 兩家都用 JSON Schema 結構化輸出（Claude 會自動調整不支援的限制）。<br />
                   • 回傳後系統會再驗證一次，不符合時把錯誤回饋給模型修正。
                 </div>
                 <label class="check" style="margin-top: 12px">
@@ -399,6 +401,18 @@ const statusText: Record<string, string> = { Draft: '草稿', Published: '對外
               <div class="field">
                 <label>單次最多檔案數</label>
                 <input v-model.number="form.maxFiles" type="number" min="1" />
+              </div>
+            </div>
+            <div class="conf-box">
+              <label class="check"><input v-model="form.confidenceEnabled" type="checkbox" /> 回報信心分數</label>
+              <div class="row" style="gap: 8px">
+                <span class="small muted">低於</span>
+                <input v-model.number="form.reviewThreshold" type="number" min="0" max="1" step="0.05" style="width: 80px" :disabled="!form.confidenceEnabled" />
+                <span class="small muted">標記為「待複核」</span>
+              </div>
+              <div class="faint small">
+                模型輸出結果時一併回報整體信心與沒把握的欄位；回傳時放在 <code>confidence</code>，與 <code>result</code> 分開，不影響輸出結構。
+                修正過、結構不符或有欄位低於門檻時也會標記待複核。
               </div>
             </div>
             <div v-if="errors.modelIds" class="notice error" style="margin-bottom: 12px">{{ errors.modelIds[0] }}</div>
@@ -512,6 +526,16 @@ fieldset {
   border: none;
   margin: 0;
   min-width: 0;
+}
+.conf-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  margin-bottom: 14px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel-2);
 }
 .side-col {
   display: flex;

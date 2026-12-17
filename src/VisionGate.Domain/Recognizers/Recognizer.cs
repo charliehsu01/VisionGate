@@ -80,6 +80,12 @@ public sealed class RecognizerVersion
     /// <summary>單次最多幾個檔案。</summary>
     public int MaxFiles { get; set; } = 10;
 
+    /// <summary>是否請模型回報信心分數（結果外層另外回傳，不影響輸出結構）。</summary>
+    public bool ConfidenceEnabled { get; set; } = true;
+
+    /// <summary>信心分數低於此值（0–1）時標記為「待複核」。</summary>
+    public double ReviewThreshold { get; set; } = 0.8;
+
     public string? Notes { get; set; }
 
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;

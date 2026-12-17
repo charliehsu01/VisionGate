@@ -24,7 +24,9 @@ public sealed record ExecutionPlan(
     int RepairAttempts,
     IReadOnlyList<AiModel> Models,
     IReadOnlyList<FileSummary> Files,
-    IReadOnlyDictionary<string, string> Parameters);
+    IReadOnlyDictionary<string, string> Parameters,
+    bool ConfidenceEnabled = false,
+    double ReviewThreshold = 0.8);
 
 public sealed record AttemptRecord(
     Guid ModelId,
@@ -49,7 +51,8 @@ public sealed record ExecutionOutcome(
     int OutputTokens,
     decimal? EstimatedCost,
     string? ErrorCode,
-    string? Error);
+    string? Error,
+    ConfidenceReport? Confidence = null);
 
 /// <summary>
 /// 辨識核心：準備內容（圖片縮小、PDF 原生或轉圖）→ 依序呼叫模型 → 驗證輸出結構 → 必要時要求修正 → 失敗換下一個模型。
@@ -87,36 +90,41 @@ public sealed class RecognitionExecutor(
             {
                 var content = BuildContent(plan, files, model, warnings, contentCache);
                 var client = clients.Create(model.Connection!, model);
-                var system = plan.SystemPrompt + StandardInstruction;
-                var request = new VisionRequest(system, content, plan.OutputSchema, plan.StrictSchema);
+                // 啟用信心分數時，送給模型的結構包一層 { result, confidence }，使用者的結構放在 result 裡不變
+                var system = plan.SystemPrompt + StandardInstruction + (plan.ConfidenceEnabled ? ConfidenceWrapper.Instruction : "");
+                var requestSchema = plan.ConfidenceEnabled ? ConfidenceWrapper.Wrap(plan.OutputSchema) : plan.OutputSchema;
+                var request = new VisionRequest(system, content, requestSchema, plan.StrictSchema);
 
                 var response = await CallAsync(client, request, model, ct).ConfigureAwait(false);
                 mIn += response.InputTokens;
                 mOut += response.OutputTokens;
-                var (output, errors) = Evaluate(plan.OutputSchema, response);
+                var ev = Evaluate(plan, response);
 
-                while (errors.Count > 0 && repairs < plan.RepairAttempts)
+                while (ev.Errors.Count > 0 && repairs < plan.RepairAttempts)
                 {
                     repairs++;
-                    var repairContent = new List<ContentPart>(content) { new TextPart(RepairMessage(response, errors)) };
+                    var repairContent = new List<ContentPart>(content) { new TextPart(RepairMessage(response, ev.Errors)) };
                     response = await CallAsync(client, request with { UserContent = repairContent }, model, ct).ConfigureAwait(false);
                     mIn += response.InputTokens;
                     mOut += response.OutputTokens;
-                    (output, errors) = Evaluate(plan.OutputSchema, response);
+                    ev = Evaluate(plan, response);
                 }
 
                 inTokens += mIn;
                 outTokens += mOut;
                 cost = Add(cost, model.EstimateCost(mIn, mOut));
-                var valid = errors.Count == 0;
+                var valid = ev.Errors.Count == 0;
                 attempts.Add(new AttemptRecord(model.Id, model.Name, true, valid, repairs, (int)sw.ElapsedMilliseconds, mIn, mOut,
-                    valid ? null : $"輸出不符合結構：{string.Join("；", errors.Take(5))}"));
+                    valid ? null : $"輸出不符合結構：{string.Join("；", ev.Errors.Take(5))}"));
+                var confidence = plan.ConfidenceEnabled
+                    ? ConfidenceWrapper.Compute(ev.Overall, ev.Fields, valid, repairs, plan.ReviewThreshold)
+                    : null;
 
                 if (valid)
-                    return new ExecutionOutcome(true, output, true, [], model, attempts, warnings, inTokens, outTokens, cost, null, null);
+                    return new ExecutionOutcome(true, ev.Result, true, [], model, attempts, warnings, inTokens, outTokens, cost, null, null, confidence);
 
-                lastInvalid = new ExecutionOutcome(false, output, false, errors, model, attempts, warnings, inTokens, outTokens, cost,
-                    "invalid_output", $"模型「{model.Name}」的輸出不符合輸出結構（已要求修正 {repairs} 次）。");
+                lastInvalid = new ExecutionOutcome(false, ev.Result, false, ev.Errors, model, attempts, warnings, inTokens, outTokens, cost,
+                    "invalid_output", $"模型「{model.Name}」的輸出不符合輸出結構（已要求修正 {repairs} 次）。", confidence);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
@@ -161,17 +169,26 @@ public sealed class RecognitionExecutor(
         }
     }
 
-    private static (JsonNode? Output, IReadOnlyList<string> Errors) Evaluate(JsonObject schema, VisionResponse response)
+    private sealed record Evaluation(JsonNode? Result, IReadOnlyList<string> Errors, double? Overall, IReadOnlyList<FieldConfidence> Fields);
+
+    /// <summary>拆開（啟用信心分數時）並以使用者定義的結構驗證 result。</summary>
+    private static Evaluation Evaluate(ExecutionPlan plan, VisionResponse response)
     {
         if (response.Output is null)
         {
             var reason = response.StopReason is "max_tokens" or "length"
                 ? "輸出被截斷（超過最大輸出 token 數），請調高模型的最大輸出 token。"
                 : "模型沒有回傳 JSON。";
-            return (null, [reason]);
+            return new Evaluation(null, [reason], null, []);
         }
-        var errors = SchemaValidator.Validate(schema, response.Output).Select(e => e.ToString()).ToList();
-        return (response.Output, errors);
+
+        var (result, overall, fields) = plan.ConfidenceEnabled
+            ? ConfidenceWrapper.Unwrap(response.Output)
+            : (response.Output, (double?)null, new List<FieldConfidence>());
+        if (result is null) return new Evaluation(null, ["模型沒有回傳 result。"], overall, fields);
+
+        var errors = SchemaValidator.Validate(plan.OutputSchema, result).Select(e => e.ToString()).ToList();
+        return new Evaluation(result, errors, overall, fields);
     }
 
     private static string RepairMessage(VisionResponse previous, IReadOnlyList<string> errors)

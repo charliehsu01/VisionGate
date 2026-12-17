@@ -55,7 +55,11 @@ const maxHour = computed(() => Math.max(1, ...(data.value?.hourly.map((h) => h.s
         <div class="card stat">
           <div class="label">成功率</div>
           <div class="value">{{ successRate }}</div>
-          <div class="faint small">成功 {{ data.last24h.succeeded }}・失敗 {{ data.last24h.failed }}</div>
+          <div class="faint small">
+            成功 {{ data.last24h.succeeded }}・失敗 {{ data.last24h.failed }}・
+            <RouterLink to="/jobs?review=1">待複核 {{ data.last24h.needsReview }}</RouterLink>
+            <template v-if="data.last24h.avgConfidence !== null">・平均信心 {{ (data.last24h.avgConfidence * 100).toFixed(0) }}</template>
+          </div>
         </div>
         <div class="card stat">
           <div class="label">平均耗時</div>
@@ -71,7 +75,7 @@ const maxHour = computed(() => Math.max(1, ...(data.value?.hourly.map((h) => h.s
 
       <div class="grid grid-3" style="margin-bottom: 16px; grid-template-columns: 2fr 1fr">
         <div class="card">
-          <div class="card-head"><h2>每小時辨識量</h2><span class="faint small">綠：成功　紅：失敗</span></div>
+          <div class="card-head"><h2>每小時辨識量</h2><span class="faint small legend"><i class="sw ok"></i>成功 <i class="sw fail"></i>失敗</span></div>
           <div class="card-body">
             <div class="bars">
               <div v-for="h in data.hourly" :key="h.hour" class="bar" :title="`${formatDate(h.hour)}：成功 ${h.succeeded}、失敗 ${h.failed}`">
@@ -180,14 +184,28 @@ const maxHour = computed(() => Math.max(1, ...(data.value?.hourly.map((h) => h.s
   height: 100%;
   display: flex;
   flex-direction: column-reverse;
-  background: #f1f5f9;
+  background: var(--chart-track);
   border-radius: 3px;
   overflow: hidden;
 }
+.legend .sw {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  margin: 0 4px 0 8px;
+  vertical-align: -1px;
+}
+.legend .sw.ok {
+  background: var(--chart-ok);
+}
+.legend .sw.fail {
+  background: var(--chart-fail);
+}
 .bar .ok {
-  background: var(--accent-2);
+  background: var(--chart-ok);
 }
 .bar .fail {
-  background: #f87171;
+  background: var(--chart-fail);
 }
 </style>

@@ -53,6 +53,7 @@ public static class DependencyInjection
         services.AddHttpClient(CallbackDispatcher.HttpClientName, c => c.Timeout = TimeSpan.FromSeconds(15));
         services.AddSingleton<AzureTokenProvider>();
         services.AddSingleton<IVisionClientFactory, VisionClientFactory>();
+        services.AddSingleton<IConnectionTester, ConnectionTester>();
         services.AddSingleton<IDocumentConverter, SkiaDocumentConverter>();
 
         // 背景工作

@@ -6,11 +6,11 @@
 
 | 名詞 | 意思 | 例子 |
 |---|---|---|
-| **模型連線** | 一組端點 + 認證（API 金鑰或 Entra ID）。決定使用哪一種協定 | `azure-eastus`（Azure OpenAI）、`foundry-claude`（Foundry，Anthropic 協定） |
+| **連線** | 一組端點 + 認證（API 金鑰或 Entra ID）。決定使用哪一種協定 | `azure-eastus`（Azure OpenAI）、`foundry-claude`（Foundry，Anthropic 協定） |
 | **模型** | 連線上的部署 / 模型 ID + 預設參數 + 併發上限 + PDF 處理方式 | `gpt-vision` → 部署 `gpt-5-mini`，PDF 轉圖 150 DPI |
 | **辨識設定** | 呼叫代碼 + 版本 | `receipt` |
 | **版本** | 系統提示詞、使用者訊息範本、參數定義、輸出 JSON Schema、模型清單與策略、修正次數 | `receipt` v3（草稿）、v2（對外）、v1（封存） |
-| **呼叫端** | 一把 API 金鑰 + 可用辨識 + 流量上限 + 超量處理方式 + 回呼網址 | `ERP` |
+| **呼叫端** | 一把 API 金鑰 + 可用辨識 + 流量上限 + 超量處理方式 + 結果通知網址 | `ERP` |
 | **工作** | 一次辨識。只記錄檔案摘要，不保存檔案 | 狀態、模型嘗試、結果、token、耗時 |
 
 ## 2. 一次辨識的流程
@@ -45,7 +45,7 @@ sequenceDiagram
     W->>DB: Succeeded / Failed（結果、token、嘗試紀錄）
     W->>Q: 釋放檔案記憶體與名額
     API-->>C: 200（同步等候內完成）或 202 + jobId
-    W-->>C: 非同步：POST 回呼網址（HMAC 簽章）
+    W-->>C: 非同步：POST 結果通知網址（HMAC 簽章）
 ```
 
 ## 3. 模型協定
@@ -63,12 +63,12 @@ flowchart LR
     FA --> P2
     AN --> P2
     P1["OpenAiChatClient<br/>/openai/v1/chat/completions<br/>（或 /openai/deployments/…?api-version=）<br/>response_format: json_schema"]
-    P2["AnthropicMessagesClient<br/>/v1/messages 或 /anthropic/v1/messages<br/>tool_choice: submit_result"]
+    P2["AnthropicMessagesClient<br/>/v1/messages 或 /anthropic/v1/messages<br/>output_config.format: json_schema"]
 ```
 
 | 項目 | OpenAI 相容 | Anthropic Messages |
 |---|---|---|
-| 結構化輸出 | `response_format: { type: json_schema, strict }` | 強制工具 `submit_result`，`input_schema` = 輸出結構 |
+| 結構化輸出 | `response_format: { type: json_schema, strict }` | `output_config.format`（json_schema）；送出前自動補 additionalProperties=false、移除數值 / 長度限制 |
 | 圖片 | `image_url`（data URL，`detail`） | `image`（base64） |
 | PDF | `file`（需模型支援）或伺服器轉圖 | `document`（原生）或伺服器轉圖 |
 | 認證 | `api-key` 或 Entra ID Bearer | `x-api-key` 或 Entra ID Bearer（Foundry） |

@@ -1,28 +1,62 @@
 :root {
-  --bg: #f4f5f7;
+  /* ===== 配色：Graphite Amber（石墨 + 琥珀，深色側邊欄、淺色內容）=====
+     要換配色只需修改這一段；其他備選放在檔案最後（註解）。 */
+  --bg: #f7f6f3;
   --panel: #ffffff;
-  --panel-2: #f8fafc;
-  --border: #e2e8f0;
-  --border-strong: #cbd5e1;
-  --text: #0f172a;
-  --text-2: #475569;
-  --text-3: #94a3b8;
-  --side: #0f172a;
-  --side-2: #1e293b;
-  --side-text: #cbd5e1;
-  --accent: #0d9488;
-  --accent-2: #14b8a6;
-  --accent-soft: #ccfbf1;
+  --panel-2: #faf9f6;
+  --border: #e7e4dc;
+  --border-strong: #d6d1c4;
+  --input-bg: #ffffff;
+  --text: #1c1917;
+  --text-2: #57534e;
+  --text-3: #a8a29e;
+  --heading: #1c1917;
+  --accent: #b45309;
+  --accent-hover: #92400e;
+  --accent-text: #92400e;
+  --accent-2: #f59e0b;
+  --accent-soft: #fef3c7;
+  --hover: #f4f1ea;
+  --focus: rgb(180 83 9 / 18%);
+  --badge-bg: #f1eee6;
+
+  --side-bg: linear-gradient(180deg, #1f1c1a 0%, #161412 100%);
+  --side-border: #2e2a27;
+  --side-text: #d6d3d1;
+  --side-muted: #8a837c;
+  --side-heading: #ffffff;
+  --side-hover: rgb(255 255 255 / 5%);
+  --side-active-bg: rgb(245 158 11 / 16%);
+  --side-active-text: #fde68a;
+  --side-active-bar: #f59e0b;
+  --side-icon: #f59e0b;
+
+  --login-bg: radial-gradient(circle at 25% 15%, #78350f 0%, #292524 55%, #1c1917 100%);
+  --code-bg: #1c1917;
+  --code-text: #e7e5e4;
+  --code-key: #fcd34d;
+  --code-str: #bef264;
+  --code-num: #fdba74;
+  --code-bool: #f9a8d4;
+  --code-null: #a8a29e;
+  --overlay: rgb(28 25 23 / 45%);
+  --toast-bg: #1c1917;
+  --chart-ok: #f59e0b;
+  --chart-fail: #ef4444;
+  --chart-track: #f1ede4;
+
+  /* 狀態色 */
   --danger: #dc2626;
   --danger-soft: #fee2e2;
+  --danger-border: #fca5a5;
   --warn: #b45309;
   --warn-soft: #fef3c7;
   --ok: #15803d;
   --ok-soft: #dcfce7;
   --info: #1d4ed8;
   --info-soft: #dbeafe;
+  --shadow: 0 1px 2px rgb(28 25 23 / 6%), 0 1px 3px rgb(28 25 23 / 4%);
   --radius: 8px;
-  --shadow: 0 1px 2px rgb(15 23 42 / 6%), 0 1px 3px rgb(15 23 42 / 4%);
   --font: 'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', system-ui, -apple-system, 'Segoe UI', sans-serif;
   --mono: 'JetBrains Mono', 'Cascadia Code', 'SF Mono', Menlo, Consolas, monospace;
   color-scheme: light;
@@ -49,7 +83,7 @@ body {
 }
 
 a {
-  color: var(--accent);
+  color: var(--accent-text);
   text-decoration: none;
 }
 
@@ -62,6 +96,7 @@ h2,
 h3,
 h4 {
   margin: 0;
+  color: var(--heading);
   font-weight: 600;
   letter-spacing: 0.01em;
 }
@@ -223,12 +258,13 @@ pre,
 }
 
 .btn.primary:hover:not(:disabled) {
-  background: #0f766e;
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
 }
 
 .btn.danger {
   color: var(--danger);
-  border-color: #fca5a5;
+  border-color: var(--danger-border);
 }
 
 .btn.danger:hover:not(:disabled) {
@@ -241,7 +277,7 @@ pre,
 }
 
 .btn.ghost:hover:not(:disabled) {
-  background: #eef2f6;
+  background: var(--hover);
 }
 
 .btn.sm {
@@ -288,7 +324,7 @@ textarea {
   padding: 6px 10px;
   border: 1px solid var(--border-strong);
   border-radius: 6px;
-  background: #fff;
+  background: var(--input-bg);
   color: var(--text);
   font: inherit;
   font-size: 13.5px;
@@ -312,7 +348,7 @@ input:focus,
 select:focus,
 textarea:focus {
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px rgb(13 148 136 / 15%);
+  box-shadow: 0 0 0 3px var(--focus);
 }
 
 .check {
@@ -361,7 +397,7 @@ table.table {
 }
 
 .table tbody tr.clickable:hover {
-  background: #f1f5f9;
+  background: var(--hover);
 }
 
 .table td.num,
@@ -381,7 +417,7 @@ table.table {
   font-size: 11.5px;
   font-weight: 600;
   white-space: nowrap;
-  background: #eef2f6;
+  background: var(--badge-bg);
   color: var(--text-2);
 }
 
@@ -407,7 +443,7 @@ table.table {
 
 .badge.accent {
   background: var(--accent-soft);
-  color: #0f766e;
+  color: var(--accent-text);
 }
 
 .tabs {
@@ -440,29 +476,29 @@ table.table {
   border-radius: 6px;
   font-size: 13px;
   background: var(--info-soft);
-  color: #1e3a8a;
+  color: var(--info);
 }
 
 .notice.warn {
   background: var(--warn-soft);
-  color: #78350f;
+  color: var(--warn);
 }
 
 .notice.error {
   background: var(--danger-soft);
-  color: #7f1d1d;
+  color: var(--danger);
 }
 
 .notice.ok {
   background: var(--ok-soft);
-  color: #14532d;
+  color: var(--ok);
 }
 
 pre.block {
   margin: 0;
   padding: 12px 14px;
-  background: #0f172a;
-  color: #e2e8f0;
+  background: var(--code-bg);
+  color: var(--code-text);
   border-radius: 6px;
   overflow: auto;
   max-height: 480px;
@@ -484,3 +520,65 @@ pre.block {
   margin: 0;
   word-break: break-all;
 }
+
+/* ===== 備選配色：把下列其中一段的內容貼到上面的 :root 取代對應變數即可 =====
+   （淺色配色請同時把 color-scheme 改成 light，並把狀態色改回：
+     --danger:#dc2626; --danger-soft:#fee2e2; --danger-border:#fca5a5; --warn:#b45309; --warn-soft:#fef3c7;
+     --ok:#15803d; --ok-soft:#dcfce7; --info:#1d4ed8; --info-soft:#dbeafe; --input-bg:#fff;）
+
+   Indigo Lens Light（同色系的淺色版）
+   --bg:#f5f6fa; --panel:#fff; --panel-2:#f8f9fc; --border:#e4e7ef; --border-strong:#cfd4e0;
+   --text:#1a1d2e; --text-2:#525a72; --text-3:#9aa1b5; --heading:#141729;
+   --accent:#4f46e5; --accent-hover:#4338ca; --accent-text:#4338ca; --accent-2:#06b6d4; --accent-soft:#eef0ff; --hover:#f1f2f9;
+   --focus:rgb(79 70 229 / 18%); --badge-bg:#eef0f5;
+   --side-bg:linear-gradient(180deg, #1e1b4b 0%, #16143a 100%); --side-border:#2e2a6b; --side-text:#c7c9e8;
+   --side-muted:#7c7fb0; --side-heading:#fff; --side-hover:rgb(255 255 255 / 6%); --side-active-bg:rgb(129 140 248 / 20%);
+   --side-active-text:#fff; --side-active-bar:#22d3ee; --side-icon:#818cf8;
+   --login-bg:radial-gradient(circle at 25% 15%, #4338ca 0%, #1e1b4b 55%, #0f0d2e 100%);
+   --code-bg:#161830; --code-text:#e2e4f3; --code-key:#a5b4fc; --code-str:#67e8f9; --code-num:#fcd34d;
+   --code-bool:#f9a8d4; --code-null:#8b90b0; --overlay:rgb(20 18 50 / 45%); --toast-bg:#1e1b4b;
+   --chart-ok:#6366f1; --chart-track:#eef0f7;
+
+
+   Graphite Amber Dark（同配色的深色版：內容區也是深色；另需 color-scheme: dark）
+   --bg:#141210; --panel:#1c1a17; --panel-2:#221f1c; --border:#2f2b26; --border-strong:#3f3a33; --input-bg:#171512;
+   --text:#ece8e1; --text-2:#b5ada1; --text-3:#7d766b; --heading:#faf7f2;
+   --accent:#b45309; --accent-hover:#92400e; --accent-text:#fbbf24; --accent-2:#f59e0b;
+   --accent-soft:rgb(245 158 11 / 14%); --hover:rgb(255 255 255 / 4%); --focus:rgb(245 158 11 / 30%); --badge-bg:#2a2723;
+   --side-bg:linear-gradient(180deg, #11100e 0%, #0b0a09 100%); --side-border:#26231f; --side-text:#cfc8bd;
+   --side-muted:#7a7266; --side-heading:#fff; --side-hover:rgb(255 255 255 / 5%); --side-active-bg:rgb(245 158 11 / 16%);
+   --side-active-text:#fde68a; --side-active-bar:#f59e0b; --side-icon:#f59e0b;
+   --login-bg:radial-gradient(circle at 25% 15%, #78350f 0%, #1c1917 50%, #0c0a09 100%);
+   --code-bg:#0f0e0c; --code-text:#e7e5e4; --code-key:#fcd34d; --code-str:#bef264; --code-num:#fdba74;
+   --code-bool:#f9a8d4; --code-null:#8a837c; --overlay:rgb(0 0 0 / 60%); --toast-bg:#2a2723;
+   --chart-ok:#f59e0b; --chart-fail:#f87171; --chart-track:#2a2723;
+   --danger:#f87171; --danger-soft:rgb(248 113 113 / 14%); --danger-border:rgb(248 113 113 / 40%);
+   --warn:#fbbf24; --warn-soft:rgb(251 191 36 / 14%); --ok:#4ade80; --ok-soft:rgb(74 222 128 / 14%);
+   --info:#7dd3fc; --info-soft:rgb(56 189 248 / 12%); --shadow:0 1px 2px rgb(0 0 0 / 30%), 0 2px 8px rgb(0 0 0 / 20%);
+
+   Indigo Lens Dark（深靛藍 + 青色；另需 color-scheme: dark）
+   --bg:#0e0f1f; --panel:#16182e; --panel-2:#1b1e38; --border:#272a4d; --border-strong:#363a66; --input-bg:#121428;
+   --text:#e3e5f4; --text-2:#a2a7c7; --text-3:#6c7198; --heading:#f4f5ff;
+   --accent:#6366f1; --accent-hover:#4f46e5; --accent-text:#a5b4fc; --accent-2:#22d3ee;
+   --accent-soft:rgb(99 102 241 / 16%); --hover:rgb(255 255 255 / 4%); --focus:rgb(129 140 248 / 30%); --badge-bg:#252848;
+   --side-bg:linear-gradient(180deg, #121331 0%, #0a0b1a 100%); --side-border:#22244a; --side-text:#b9bce0;
+   --side-muted:#646894; --side-heading:#fff; --side-hover:rgb(255 255 255 / 5%); --side-active-bg:rgb(99 102 241 / 22%);
+   --side-active-text:#fff; --side-active-bar:#22d3ee; --side-icon:#818cf8;
+   --login-bg:radial-gradient(circle at 25% 15%, #312e81 0%, #14153a 50%, #08091a 100%);
+   --code-bg:#0b0c1c; --code-text:#dfe2f5; --code-key:#a5b4fc; --code-str:#67e8f9; --code-num:#fcd34d;
+   --code-bool:#f9a8d4; --code-null:#7d82a8; --overlay:rgb(4 5 15 / 65%); --toast-bg:#262a55;
+   --chart-ok:#6366f1; --chart-fail:#f87171; --chart-track:#1f2242;
+   （狀態色與 --shadow 同 Graphite Amber Dark）
+
+   Slate Teal（深石板 + 青綠，最初的配色）
+   --bg:#f4f5f7; --panel:#fff; --panel-2:#f8fafc; --border:#e2e8f0; --border-strong:#cbd5e1;
+   --text:#0f172a; --text-2:#475569; --text-3:#94a3b8; --heading:#0f172a;
+   --accent:#0d9488; --accent-hover:#0f766e; --accent-text:#0f766e; --accent-2:#14b8a6; --accent-soft:#ccfbf1; --hover:#f1f5f9;
+   --focus:rgb(13 148 136 / 15%); --badge-bg:#eef2f6;
+   --side-bg:#0f172a; --side-border:#1e293b; --side-text:#cbd5e1; --side-muted:#64748b; --side-heading:#fff;
+   --side-hover:#1e293b; --side-active-bg:#134e4a; --side-active-text:#fff; --side-active-bar:#14b8a6; --side-icon:#14b8a6;
+   --login-bg:radial-gradient(circle at 30% 20%, #134e4a 0%, #0f172a 55%);
+   --code-bg:#0f172a; --code-text:#e2e8f0; --code-key:#7dd3fc; --code-str:#a7f3d0; --code-num:#fcd34d;
+   --code-bool:#f9a8d4; --code-null:#94a3b8; --overlay:rgb(15 23 42 / 45%); --toast-bg:#0f172a;
+   --chart-ok:#14b8a6; --chart-track:#f1f5f9;
+*/

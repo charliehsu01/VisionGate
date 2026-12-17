@@ -18,6 +18,8 @@ public sealed record JobSummaryDto(
     bool Synchronous,
     string? ModelName,
     bool? IsValid,
+    double? Confidence,
+    bool? NeedsReview,
     int FileCount,
     long TotalBytes,
     int InputTokens,
@@ -37,6 +39,7 @@ public sealed record JobDetailDto(
     IReadOnlyList<string> Warnings,
     JsonNode? Result,
     IReadOnlyList<string> ValidationErrors,
+    ConfidenceReport? ConfidenceDetail,
     string? RequestedModel,
     string? CallbackStatus,
     string InstanceName,
@@ -50,6 +53,7 @@ public sealed record JobFilter(
     Guid? ClientAppId,
     DateTimeOffset? From,
     DateTimeOffset? To,
+    bool? NeedsReview = null,
     int Page = 1,
     int PageSize = 50);
 
@@ -66,6 +70,7 @@ public sealed class JobQueryService(IAppDbContext db, JobService jobs)
         if (f.ClientAppId is { } cid) q = q.Where(j => j.ClientAppId == cid);
         if (f.From is { } from) q = q.Where(j => j.CreatedAt >= from);
         if (f.To is { } to) q = q.Where(j => j.CreatedAt < to);
+        if (f.NeedsReview is { } review) q = q.Where(j => j.NeedsReview == review);
 
         var page = Math.Max(1, f.Page);
         var size = Math.Clamp(f.PageSize, 1, 200);
@@ -88,6 +93,7 @@ public sealed class JobQueryService(IAppDbContext db, JobService jobs)
             warnings,
             AppJson.ParseNode(j.ResultJson),
             AppJson.Deserialize<List<string>>(j.ValidationErrorsJson, []) ?? [],
+            AppJson.Deserialize<ConfidenceReport>(j.ConfidenceJson),
             j.RequestedModel,
             j.CallbackStatus,
             j.InstanceName,
@@ -99,6 +105,6 @@ public sealed class JobQueryService(IAppDbContext db, JobService jobs)
 
     public static JobSummaryDto ToSummary(RecognitionJob j) => new(
         j.Id, j.Source, j.ClientAppName, j.RecognizerCode, j.Version, j.Status, j.Synchronous, j.ModelName, j.IsValid,
-        j.FileCount, j.TotalBytes, j.InputTokens, j.OutputTokens, j.EstimatedCost, j.ErrorCode, j.Error, j.CreatedAt,
+        j.Confidence, j.NeedsReview, j.FileCount, j.TotalBytes, j.InputTokens, j.OutputTokens, j.EstimatedCost, j.ErrorCode, j.Error, j.CreatedAt,
         j.QueueMs, j.DurationMs);
 }

@@ -31,7 +31,7 @@ const emit = defineEmits<{ close: [] }>()
   align-items: flex-start;
   justify-content: center;
   padding: 6vh 16px;
-  background: rgb(15 23 42 / 45%);
+  background: var(--overlay);
   overflow-y: auto;
 }
 .modal {

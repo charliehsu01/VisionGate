@@ -5,6 +5,7 @@ using Microsoft.Extensions.Caching.Memory;
 using VisionGate.Api.Infrastructure;
 using VisionGate.Application.Admin;
 using VisionGate.Application.Common;
+using VisionGate.Application.Settings;
 using VisionGate.Domain.Users;
 
 namespace VisionGate.Api.Endpoints;
@@ -33,6 +34,10 @@ public static class AuthEndpoints
             return Results.Ok(ToMe(user));
         }).AllowAnonymous();
 
+        // 登入頁的「帶入 Demo 帳號」：停用時不回傳帳密（系統設定 → 登入）
+        auth.MapGet("/quick-login", (QuickLoginService quick, CancellationToken ct) => quick.GetForLoginPageAsync(ct))
+            .AllowAnonymous();
+
         auth.MapPost("/logout", async (HttpContext http) =>
         {
             await http.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
@@ -49,9 +54,10 @@ public static class AuthEndpoints
                 principal.FindFirstValue(Policies.MustChangePasswordClaim) == "true"));
         }).AllowAnonymous();
 
-        auth.MapPost("/change-password", async (ChangePasswordRequest body, UserService users, IMemoryCache cache, HttpContext http, CancellationToken ct) =>
+        auth.MapPost("/change-password", async (ChangePasswordRequest body, UserService users, QuickLoginService quick, IMemoryCache cache, HttpContext http, CancellationToken ct) =>
         {
             var user = await users.ChangePasswordAsync(CurrentUserId(http.User), body.CurrentPassword ?? "", body.NewPassword ?? "", ct);
+            await quick.SyncPasswordAsync(user.Username, body.NewPassword ?? "", ct);
             ForgetStamp(cache, user.Id);
             await SignInAsync(http, user);
             return Results.Ok(ToMe(user));

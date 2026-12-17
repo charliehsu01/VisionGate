@@ -100,7 +100,7 @@ public sealed class JobDispatcher(JobQueue queue, JobRunner runner, IServiceScop
     }
 }
 
-/// <summary>非同步工作完成後，POST 結果到呼叫端設定的回呼網址（含 HMAC 簽章，失敗重試 3 次）。</summary>
+/// <summary>非同步工作完成後，POST 結果到呼叫端設定的結果通知網址（含 HMAC 簽章，失敗重試 3 次）。</summary>
 public sealed class CallbackDispatcher(IServiceScopeFactory scopes, IHttpClientFactory httpFactory, ILogger<CallbackDispatcher> logger)
     : BackgroundService, ICallbackQueue
 {
@@ -121,7 +121,7 @@ public sealed class CallbackDispatcher(IServiceScopeFactory scopes, IHttpClientF
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
-                    logger.LogWarning(ex, "工作 {JobId} 的回呼處理失敗", jobId);
+                    logger.LogWarning(ex, "工作 {JobId} 的結果通知處理失敗", jobId);
                 }
             }
         }

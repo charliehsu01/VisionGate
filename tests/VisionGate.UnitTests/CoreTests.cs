@@ -220,3 +220,78 @@ public class MiscTests
         Assert.Contains(Path.Combine(dir, "x.db"), config.ConnectionString, StringComparison.Ordinal);
     }
 }
+
+public class ConfidenceTests
+{
+    private static readonly JsonObject Schema = (JsonObject)JsonNode.Parse("""
+        {"type":"object","$defs":{"m":{"type":"number"}},"properties":{"total":{"$ref":"#/$defs/m"}},"required":["total"]}
+        """)!;
+
+    [Fact]
+    public void Wrap_keeps_user_schema_under_result_and_lifts_defs()
+    {
+        var wrapped = ConfidenceWrapper.Wrap(Schema);
+        Assert.Equal("object", wrapped["properties"]?["result"]?["type"]?.GetValue<string>());
+        Assert.NotNull(wrapped["$defs"]?["m"]);
+        Assert.Null(wrapped["properties"]?["result"]?["$defs"]);
+        Assert.NotNull(Schema["$defs"]); // 原本的結構不被修改
+    }
+
+    [Fact]
+    public void Unwrap_reads_scores_and_normalizes_percentages()
+    {
+        var output = JsonNode.Parse("""
+            {"result":{"total":12},"confidence":{"overall":92,"fields":[{"path":"total","score":0.4,"reason":"模糊"}]}}
+            """);
+        var (result, overall, fields) = ConfidenceWrapper.Unwrap(output);
+        Assert.Equal(12, result?["total"]?.GetValue<int>());
+        Assert.Equal(0.92, overall!.Value, 3);
+        Assert.Single(fields);
+        Assert.Equal("模糊", fields[0].Reason);
+    }
+
+    [Fact]
+    public void Unwrap_without_wrapper_treats_whole_output_as_result()
+    {
+        var (result, overall, fields) = ConfidenceWrapper.Unwrap(JsonNode.Parse("""{"total":1}"""));
+        Assert.Equal(1, result?["total"]?.GetValue<int>());
+        Assert.Null(overall);
+        Assert.Empty(fields);
+    }
+
+    [Fact]
+    public void Compute_flags_review_for_low_fields_repairs_and_invalid()
+    {
+        Assert.False(ConfidenceWrapper.Compute(0.95, [], true, 0, 0.8).NeedsReview);
+        Assert.True(ConfidenceWrapper.Compute(0.95, [new FieldConfidence("total", 0.5, null)], true, 0, 0.8).NeedsReview);
+        var repaired = ConfidenceWrapper.Compute(0.9, [], true, 1, 0.8);
+        Assert.Equal(0.765, repaired.Overall, 3);
+        Assert.True(repaired.NeedsReview);
+        var invalid = ConfidenceWrapper.Compute(0.99, [], false, 0, 0.8);
+        Assert.Equal(0, invalid.Overall);
+        Assert.True(invalid.NeedsReview);
+    }
+}
+
+public class AnthropicSchemaTests
+{
+    [Fact]
+    public void Prepare_adds_additional_properties_false_and_moves_constraints()
+    {
+        var schema = (JsonObject)JsonNode.Parse("""
+            {"type":"object","properties":{
+              "total":{"type":"number","minimum":0,"description":"總金額"},
+              "items":{"type":"array","minItems":2,"items":{"type":"object","properties":{"name":{"type":"string","maxLength":50}}}}
+            }}
+            """)!;
+        var prepared = AnthropicSchema.Prepare(schema);
+
+        Assert.False(prepared["additionalProperties"]!.GetValue<bool>());
+        Assert.False(prepared["properties"]!["items"]!["items"]!["additionalProperties"]!.GetValue<bool>());
+        Assert.Null(prepared["properties"]!["total"]!["minimum"]);
+        Assert.Contains("minimum", prepared["properties"]!["total"]!["description"]!.GetValue<string>(), StringComparison.Ordinal);
+        Assert.Equal(1, prepared["properties"]!["items"]!["minItems"]!.GetValue<int>());
+        Assert.Null(prepared["properties"]!["items"]!["items"]!["properties"]!["name"]!["maxLength"]);
+        Assert.NotNull(schema["properties"]!["total"]!["minimum"]); // 原物件不被修改
+    }
+}

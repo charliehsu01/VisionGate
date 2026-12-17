@@ -35,8 +35,18 @@ const response = `{
   "version": 3,
   "model": "gpt-vision",          // 實際產生結果的模型
   "valid": true,                  // 是否符合輸出結構
-  "result": { "merchant": "…", "total": 120 },
+  "result": { "merchant": "…", "total": 120 },   // 你定義的輸出結構，原封不動
   "validationErrors": null,
+  "confidence": {                 // 信心分數（辨識設定可關閉，關閉時為 null）
+    "overall": 0.86,              // 整體信心 0–1
+    "modelReported": 0.9,         // 模型自評（調整前）
+    "needsReview": true,          // 是否建議人工複核
+    "threshold": 0.8,             // 此版本的複核門檻
+    "fields": [                   // 模型沒把握的欄位
+      { "path": "items[1].amount", "score": 0.55, "reason": "數字模糊" }
+    ],
+    "reasons": ["1 個欄位信心低於門檻：items[1].amount"]
+  },
   "error": null,                  // { "code": "…", "message": "…" }
   "usage": { "inputTokens": 1520, "outputTokens": 210, "estimatedCost": 0.0042 },
   "warnings": [],
@@ -118,7 +128,7 @@ const jobErrors = [
       <div class="card-body">
         <pre class="block">{{ asyncExample }}</pre>
         <p style="margin-top: 14px">
-          若呼叫端設定了回呼網址，工作完成後會 POST <code>{ "event": "job.completed", "job": {…} }</code>，失敗重試 3 次。
+          若呼叫端設定了結果通知網址，工作完成後會 POST <code>{ "event": "job.completed", "job": {…} }</code>，失敗重試 3 次。
           以 <code>X-VisionGate-Signature</code> 驗證來源：
         </p>
         <div class="grid grid-2">
@@ -131,6 +141,21 @@ const jobErrors = [
     <div class="card" style="margin-top: 16px">
       <div class="card-head"><h2>回應格式</h2></div>
       <div class="card-body"><pre class="block">{{ response }}</pre></div>
+    </div>
+
+    <div class="card" style="margin-top: 16px">
+      <div class="card-head"><h2>信心分數與人工複核</h2></div>
+      <div class="card-body">
+        <p>
+          啟用時，模型在輸出結果的同時回報整體信心與沒把握的欄位。分數放在 <code>confidence</code>，和 <code>result</code> 分開，
+          不影響你定義的輸出結構，原本解析 <code>result</code> 的程式不用改。
+        </p>
+        <p>
+          系統會再依實際狀況調整：輸出經過修正就扣分、結構不符直接為 0。整體信心或任一欄位低於門檻時，<code>needsReview</code> 為 true，
+          建議送人工確認。門檻在各辨識設定的「模型」分頁調整（預設 0.8）。
+        </p>
+        <p class="muted small">模型自評不是精確的機率，適合用來區分「有把握 / 沒把握」。建議先用一批已知答案的文件觀察分數分布，再決定門檻。</p>
+      </div>
     </div>
 
     <div class="card" style="margin-top: 16px">

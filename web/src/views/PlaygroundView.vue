@@ -5,6 +5,7 @@ import { adminApi } from '@/api'
 import { errorMessage } from '@/api/http'
 import type { Model, PlaygroundRun, RecognizerDetail, RecognizerSummary } from '@/api/types'
 import FileDrop from '@/components/FileDrop.vue'
+import ConfidenceView from '@/components/ConfidenceView.vue'
 import JsonView from '@/components/JsonView.vue'
 import ParamForm from '@/components/ParamForm.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
@@ -176,6 +177,7 @@ async function run() {
                   <span v-else class="faint">—</span>
                 </dd>
               </dl>
+              <ConfidenceView v-if="r.job.confidence" :report="r.job.confidence" />
               <div v-if="r.job.error" class="notice error" style="margin-bottom: 10px">{{ r.job.error.message }}</div>
               <div v-for="w in r.job.warnings" :key="w" class="notice warn" style="margin-bottom: 10px">{{ w }}</div>
               <ul v-if="r.job.validationErrors?.length" class="errs">

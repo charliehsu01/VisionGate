@@ -52,7 +52,7 @@ public static partial class SpaHost
                 context.Response.ContentType = "text/plain; charset=utf-8";
                 await context.Response.WriteAsync(
                     "VisionGate API 已啟動，但找不到前端檔案（wwwroot/index.html）。\n" +
-                    "開發時請執行 dev.sh / dev.ps1（前端在 http://localhost:5173），或先在 web/ 執行 npm run build。");
+                    "開發時請執行 dev.sh / dev.bat（前端在 http://localhost:5173），或先在 web/ 執行 npm run build。");
                 return;
             }
 

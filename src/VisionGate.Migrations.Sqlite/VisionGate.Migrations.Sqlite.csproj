@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- Sqlite 專用的 migration。產生方式：scripts/add-migration.sh <名稱>（或 .ps1） -->
+  <!-- Sqlite 專用的 migration。產生方式：add-migration.sh <名稱>（或 add-migration.ps1） -->
   <PropertyGroup>
     <!-- 讓 dotnet ef 可以直接以此專案為 startup project（使用 DesignTimeFactory） -->
     <GenerateRuntimeConfigurationFiles>true</GenerateRuntimeConfigurationFiles>

@@ -54,6 +54,14 @@ export interface ConnectionInput {
   notes: string | null
 }
 
+export interface ConnectionTestResult {
+  ok: boolean
+  message: string
+  latencyMs: number
+  statusCode: number | null
+  models: string[]
+}
+
 export interface Model {
   id: string
   name: string
@@ -124,6 +132,8 @@ export interface RecognizerVersion {
   modelIds: string[]
   repairAttempts: number
   maxFiles: number
+  confidenceEnabled: boolean
+  reviewThreshold: number
   notes: string | null
   createdAt: string
   updatedAt: string
@@ -159,6 +169,8 @@ export interface VersionInput {
   modelIds: string[]
   repairAttempts: number
   maxFiles: number
+  confidenceEnabled: boolean
+  reviewThreshold: number
   notes: string | null
 }
 
@@ -196,6 +208,21 @@ export interface JobUsage {
   estimatedCost: number | null
 }
 
+export interface FieldConfidence {
+  path: string
+  score: number
+  reason: string | null
+}
+
+export interface ConfidenceReport {
+  overall: number
+  modelReported: number | null
+  needsReview: boolean
+  threshold: number
+  fields: FieldConfidence[]
+  reasons: string[]
+}
+
 export interface PublicJob {
   jobId: string
   status: JobStatus
@@ -205,6 +232,7 @@ export interface PublicJob {
   valid: boolean | null
   result: Json
   validationErrors: string[] | null
+  confidence: ConfidenceReport | null
   error: { code: string; message: string } | null
   usage: JobUsage
   warnings: string[]
@@ -243,6 +271,8 @@ export interface JobSummary {
   synchronous: boolean
   modelName: string | null
   isValid: boolean | null
+  confidence: number | null
+  needsReview: boolean | null
   fileCount: number
   totalBytes: number
   inputTokens: number
@@ -270,6 +300,7 @@ export interface JobDetail {
   warnings: string[]
   result: Json
   validationErrors: string[]
+  confidenceDetail: ConfidenceReport | null
   requestedModel: string | null
   callbackStatus: string | null
   instanceName: string
@@ -299,6 +330,8 @@ export interface Dashboard {
     failed: number
     canceled: number
     inProgress: number
+    needsReview: number
+    avgConfidence: number | null
     avgDurationMs: number | null
     p95DurationMs: number | null
     inputTokens: number
@@ -358,4 +391,16 @@ export interface SystemInfo {
   dataDirectory: string
   startedAt: string
   queue: QueueSnapshot
+}
+
+export interface QuickLoginInfo {
+  enabled: boolean
+  username: string | null
+  password: string | null
+}
+
+export interface QuickLoginSettings {
+  enabled: boolean
+  username: string
+  hasPassword: boolean
 }
