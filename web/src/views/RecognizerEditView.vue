@@ -1,11 +1,14 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { adminApi } from '@/api'
 import { ApiError, errorMessage, siteUrl } from '@/api/http'
 import type { Model, ParameterDefinition, RecognizerDetail, RecognizerInfoInput, RecognizerVersion, VersionInput } from '@/api/types'
 import { useAppStore } from '@/stores/app'
 import { copyText, formatDate, prettyJson } from '@/utils/format'
+import CodeEditor from '@/components/CodeEditor.vue'
+import { flattenSchema, type SchemaRow } from '@/utils/schemaTree'
+import { composePrompt, paramLine, placeholdersIn, promptExamples, reservedNames } from '@/utils/promptExamples'
 
 const route = useRoute()
 const router = useRouter()
@@ -18,7 +21,6 @@ const info = ref<RecognizerInfoInput>({ code: '', name: '', description: null, i
 const form = ref<VersionInput | null>(null)
 const schemaText = ref('')
 const schemaError = ref('')
-const optionsText = ref<string[]>([])
 const errors = ref<Record<string, string[]>>({})
 const tab = ref<'info' | 'prompt' | 'params' | 'schema' | 'models'>('info')
 const saving = ref(false)
@@ -31,7 +33,7 @@ const readOnly = computed(() => !draft.value)
 const dirty = computed(() => form.value !== null && serialize() !== snapshot)
 
 function serialize() {
-  return JSON.stringify([form.value, schemaText.value, optionsText.value])
+  return JSON.stringify([form.value, schemaText.value])
 }
 
 function fill(d: RecognizerDetail) {
@@ -41,8 +43,8 @@ function fill(d: RecognizerDetail) {
   if (!v) return
   form.value = {
     systemPrompt: v.systemPrompt,
-    userPromptTemplate: v.userPromptTemplate,
-    parameters: v.parameters.map((p) => ({ ...p })),
+    userPromptTemplate: '', // 辨識指示固定為預設句，不再保留自訂內容
+    parameters: v.parameters.map((p) => ({ ...p, options: [...(p.options ?? [])], promptTarget: p.promptTarget ?? 'none' })),
     outputSchema: v.outputSchema,
     strictSchema: v.strictSchema,
     modelStrategy: v.modelStrategy,
@@ -54,7 +56,6 @@ function fill(d: RecognizerDetail) {
     notes: v.notes,
   }
   schemaText.value = prettyJson(v.outputSchema)
-  optionsText.value = v.parameters.map((p) => (p.options ?? []).join(', '))
   schemaError.value = ''
   snapshot = serialize()
 }
@@ -86,33 +87,162 @@ function parseSchema(): unknown | undefined {
   }
 }
 
+const schemaOk = ref('')
 function formatSchema() {
   const s = parseSchema()
-  if (s !== undefined) schemaText.value = prettyJson(s)
+  if (s === undefined) {
+    schemaOk.value = ''
+    return
+  }
+  schemaText.value = prettyJson(s)
+  const props = Object.keys((s as { properties?: object }).properties ?? {}).length
+  const required = ((s as { required?: unknown[] }).required ?? []).length
+  // 重新格式化會觸發 watch，等它清除後再顯示結果
+  nextTick(() => {
+    schemaOk.value = props
+      ? `格式正確：${props} 個欄位，其中 ${required} 個必填。`
+      : '格式正確，但還沒有定義任何欄位（properties）。'
+  })
+}
+// 內容一改就清掉「格式正確」，避免顯示過期的結果
+watch(schemaText, () => {
+  schemaOk.value = ''
+})
+
+// 欄位預覽（樹狀）：JSON 暫時打錯時保留上一次正確的結果，避免表格一直跳空
+let lastRows: SchemaRow[] = []
+const schemaRows = computed(() => {
+  try {
+    lastRows = flattenSchema(JSON.parse(schemaText.value))
+  } catch {
+    /* 打字中的暫時錯誤 */
+  }
+  return lastRows
+})
+const collapsed = ref(new Set<string>())
+function toggleRow(path: string) {
+  const next = new Set(collapsed.value)
+  if (next.has(path)) next.delete(path)
+  else next.add(path)
+  collapsed.value = next
+}
+const visibleRows = computed(() => schemaRows.value.filter((r) => !r.ancestors.some((a) => collapsed.value.has(a))))
+const hasNested = computed(() => schemaRows.value.some((r) => r.hasChildren))
+/** 「string | null」顯示成 string ＋「可空」標籤，比較好讀 */
+function typeLabel(t: string) {
+  const parts = t.split('|').map((x) => x.trim())
+  const nullable = parts.length > 1 && parts.includes('null')
+  return { main: (nullable ? parts.filter((x) => x !== 'null') : parts).join(' | '), nullable }
+}
+function setAllCollapsed(on: boolean) {
+  collapsed.value = new Set(on ? schemaRows.value.filter((r) => r.hasChildren).map((r) => r.path) : [])
 }
 
-const schemaFields = computed(() => {
-  try {
-    const s = JSON.parse(schemaText.value) as { properties?: Record<string, { type?: unknown; description?: string }>; required?: string[] }
-    return Object.entries(s.properties ?? {}).map(([name, p]) => ({
-      name,
-      type: Array.isArray(p.type) ? p.type.join(' | ') : String(p.type ?? '—'),
-      description: p.description ?? '',
-      required: (s.required ?? []).includes(name),
+// ---------- 範例 ----------
+const exampleKey = ref('')
+const exampleWithSchema = ref(true)
+
+async function applyExample() {
+  const ex = promptExamples.find((e) => e.key === exampleKey.value)
+  if (!ex || !form.value) return
+  const hasContent = form.value.systemPrompt.trim()
+  const what = exampleWithSchema.value ? '提示詞、參數與輸出結構' : '提示詞'
+  if (
+    hasContent &&
+    !(await app.ask({
+      title: '帶入範例？',
+      message: `帶入「${ex.name}」會取代目前的${what}。\n儲存草稿前都還可以離開頁面放棄。`,
+      confirmText: '帶入',
     }))
-  } catch {
-    return []
+  )
+    return
+  form.value.systemPrompt = ex.systemPrompt
+  if (exampleWithSchema.value) {
+    form.value.parameters = ex.parameters.map((p) => ({ ...p, options: [...(p.options ?? [])], promptTarget: p.promptTarget ?? 'none' }))
+    schemaText.value = prettyJson(ex.outputSchema)
+    schemaError.value = ''
   }
-})
+  exampleKey.value = ''
+  app.toast(`已帶入「${ex.name}」，確認後按「儲存草稿」`, 'info')
+}
+
+// ---------- 插入參數與預覽 ----------
+/** 參數佔位符的顯示文字（寫在範本裡會被 Vue 當成插值，所以由函式產生） */
+const ph = (name: string) => `{${'{'}${name}}${'}'}`
+const systemEditor = ref<InstanceType<typeof CodeEditor> | null>(null)
+
+function insertPlaceholder(name: string) {
+  systemEditor.value?.insert(`{{${name}}}`)
+}
+const editorVariables = computed(() => (form.value?.parameters ?? []).map((p) => ({ name: p.name, label: p.label })))
+
+const definedNames = computed(() => (form.value?.parameters ?? []).map((p) => p.name).filter(Boolean))
+const usedNames = computed(() =>
+  placeholdersIn(form.value?.systemPrompt ?? ''),
+)
+const appendedNames = computed(() =>
+  (form.value?.parameters ?? []).filter((p) => p.promptTarget === 'system' || p.promptTarget === 'user').map((p) => p.name),
+)
+const unusedParams = computed(() =>
+  definedNames.value.filter((n) => !usedNames.value.includes(n) && !appendedNames.value.includes(n)),
+)
+const unknownPlaceholders = computed(() =>
+  usedNames.value.filter((n) => !definedNames.value.includes(n) && !reservedNames.includes(n)),
+)
+
+// 預覽：參數用預設值；沒有預設值的顯示 ‹參數名稱›
+function sampleValue(p: ParameterDefinition) {
+  if (!p.default) return `‹${p.label || p.name || '值'}›`
+  return p.type === 'multi' ? p.default.split(',').filter(Boolean).join('、') : p.default
+}
+const sampleValues = computed(() =>
+  Object.fromEntries((form.value?.parameters ?? []).filter((p) => p.name).map((p) => [p.name, sampleValue(p)])),
+)
+const previewFiles = ['document.pdf']
+const previewSystem = computed(() =>
+  composePrompt(form.value?.systemPrompt ?? '', 'system', form.value?.parameters ?? [], sampleValues.value, previewFiles),
+)
+/** 參數分頁：每個參數實際附加的字串（以預設值示範） */
+function paramPreview(p: ParameterDefinition) {
+  if (!p.promptTarget || p.promptTarget === 'none') return ''
+  return paramLine(p, sampleValue(p), sampleValues.value, previewFiles)
+}
+const isReserved = (name: string) => reservedNames.includes(name)
 
 // ---------- 參數 ----------
 function addParam() {
-  form.value?.parameters.push({ name: '', label: '', type: 'string', required: false, default: null, options: null, description: null })
-  optionsText.value.push('')
+  form.value?.parameters.push({ name: '', label: '', type: 'string', required: false, default: null, options: [], description: null, promptTarget: 'none', promptText: null })
 }
 function removeParam(i: number) {
   form.value?.parameters.splice(i, 1)
-  optionsText.value.splice(i, 1)
+}
+// 選項：一個一個加（輸入後按 Enter；貼上逗號分隔的文字也會自動拆開）
+const optionDraft = ref<Record<number, string>>({})
+function addOptions(p: ParameterDefinition, i: number) {
+  const items = (optionDraft.value[i] ?? '').split(/[,，、\n]/).map((x) => x.trim()).filter(Boolean)
+  const list = (p.options ??= [])
+  for (const x of items) if (!list.includes(x)) list.push(x)
+  optionDraft.value[i] = ''
+}
+function removeOption(p: ParameterDefinition, j: number) {
+  const removed = p.options?.splice(j, 1)[0]
+  if (removed && p.type === 'multi') p.default = defaultPicked(p).filter((x) => x !== removed).join(',') || null
+  else if (removed && p.default === removed) p.default = null
+}
+// 多選的預設值：以逗號串接儲存
+const defaultPicked = (p: ParameterDefinition) => (p.default ?? '').split(',').filter(Boolean)
+function toggleDefault(p: ParameterDefinition, option: string, on: boolean) {
+  const list = defaultPicked(p).filter((x) => x !== option)
+  if (on) list.push(option)
+  p.default = (p.options ?? []).filter((o) => list.includes(o)).join(',') || null
+}
+function onTypeChange(p: ParameterDefinition) {
+  p.default = null
+}
+function setAppend(p: ParameterDefinition, on: boolean) {
+  p.promptTarget = on ? 'system' : 'none'
+  // 勾選時直接帶入預設字串，使用者只要修改文字
+  if (on && !p.promptText?.trim()) p.promptText = `${p.label || p.name || '參數'}：${ph('value')}`
 }
 
 // ---------- 模型 ----------
@@ -141,12 +271,12 @@ async function saveDraft(silent = false): Promise<boolean> {
     app.toast('輸出結構有誤', 'error')
     return false
   }
-  const parameters: ParameterDefinition[] = form.value.parameters.map((p, i) => ({
+  const parameters: ParameterDefinition[] = form.value.parameters.map((p) => ({
     ...p,
     label: p.label || null,
     default: p.default || null,
     description: p.description || null,
-    options: p.type === 'enum' ? (optionsText.value[i] ?? '').split(',').map((s) => s.trim()).filter(Boolean) : null,
+    options: p.type === 'enum' ? (p.options ?? []).filter(Boolean) : null,
   }))
   saving.value = true
   errors.value = {}
@@ -179,7 +309,12 @@ async function createDraft() {
 
 async function publish() {
   if (dirty.value && !(await saveDraft(true))) return
-  if (!confirm(`發佈 v${draft.value?.version}？呼叫端會立即改用此版本（仍可用 ${info.value.code}@版本號 呼叫舊版）。`)) return
+  const ok = await app.ask({
+    title: `發佈 v${draft.value?.version}？`,
+    message: `呼叫端會立即改用這個版本。\n仍可用 ${info.value.code}@版本號 指定呼叫舊版。`,
+    confirmText: '發佈',
+  })
+  if (!ok) return
   try {
     fill(await adminApi.publish(id))
     app.toast('已發佈')
@@ -189,7 +324,8 @@ async function publish() {
 }
 
 async function discard() {
-  if (!confirm('捨棄草稿？未發佈的修改都會遺失。')) return
+  const ok = await app.ask({ title: '捨棄草稿？', message: '未發佈的修改都會遺失，無法復原。', confirmText: '捨棄', danger: true })
+  if (!ok) return
   try {
     fill(await adminApi.discardDraft(id))
     app.toast('已捨棄草稿')
@@ -199,7 +335,12 @@ async function discard() {
 }
 
 async function activate(v: RecognizerVersion) {
-  if (!confirm(`把對外版本切換為 v${v.version}？`)) return
+  const ok = await app.ask({
+    title: `切換對外版本為 v${v.version}？`,
+    message: '呼叫端會立即改用這個版本。',
+    confirmText: '切換',
+  })
+  if (!ok) return
   try {
     fill(await adminApi.activate(id, v.version))
     app.toast(`對外版本已切換為 v${v.version}`)
@@ -219,7 +360,13 @@ async function saveInfo() {
 }
 
 async function remove() {
-  if (!confirm(`確定刪除辨識設定「${detail.value?.name}」與所有版本？已記錄的辨識紀錄會保留。`)) return
+  const ok = await app.ask({
+    title: '確認刪除辨識設定？',
+    message: `將刪除「${detail.value?.name}」與所有版本，呼叫端將無法再呼叫這個代碼，刪除後無法復原。\n已記錄的辨識紀錄會保留。`,
+    confirmText: '刪除',
+    danger: true,
+  })
+  if (!ok) return
   try {
     await adminApi.deleteRecognizer(id)
     router.push('/recognizers')
@@ -236,7 +383,7 @@ async function testInPlayground() {
 const curl = computed(() => {
   const url = siteUrl(`api/v1/recognize/${info.value.code}`)
   const params = (form.value?.parameters ?? []).filter((p) => p.name)
-  const paramJson = params.length ? `\n  -F 'params=${JSON.stringify(Object.fromEntries(params.map((p) => [p.name, p.default ?? ''])))}' \\` : ''
+  const paramJson = params.length ? `\n  -F 'params=${JSON.stringify(Object.fromEntries(params.map((p) => [p.name, p.type === 'multi' ? (p.default ?? '').split(',').filter(Boolean) : (p.default ?? '')])))}' \\` : ''
   return `curl -X POST '${url}' \\\n  -H 'X-Api-Key: <你的金鑰>' \\${paramJson}\n  -F 'files=@document.pdf'`
 })
 
@@ -265,7 +412,7 @@ const statusText: Record<string, string> = { Draft: '草稿', Published: '對外
         </h1>
       </div>
       <div class="actions">
-        <button class="btn" @click="testInPlayground">▶ 在測試台試用</button>
+        <button class="btn" @click="testInPlayground">▶ 在實驗室試用</button>
         <template v-if="draft">
           <button class="btn" :disabled="!dirty || saving" @click="saveDraft()">儲存草稿</button>
           <button class="btn primary" :disabled="saving" @click="publish">發佈 v{{ draft.version }}</button>
@@ -290,19 +437,54 @@ const statusText: Record<string, string> = { Draft: '草稿', Published: '對外
         <fieldset class="card-body" :disabled="readOnly && tab !== 'info'">
           <!-- 提示詞 -->
           <template v-if="tab === 'prompt'">
-            <div class="field">
-              <label>系統提示詞（System prompt）</label>
-              <textarea v-model="form.systemPrompt" rows="8" placeholder="描述模型的角色、辨識規則、欄位格式要求…"></textarea>
-              <span class="hint">系統會自動附加規則：只依文件內容作答、輸出必須符合結構、看不清楚的欄位填 null。</span>
+            <div class="example-bar">
+              <span class="small muted">從範例開始：</span>
+              <select v-model="exampleKey" style="max-width: 280px">
+                <option value="">選擇範例…</option>
+                <option v-for="ex in promptExamples" :key="ex.key" :value="ex.key">{{ ex.name }}（{{ ex.description }}）</option>
+              </select>
+              <label class="check small"><input v-model="exampleWithSchema" type="checkbox" /> 連同參數與輸出結構</label>
+              <button class="btn sm primary" :disabled="!exampleKey" @click="applyExample">帶入</button>
             </div>
+
             <div class="field">
-              <label>使用者訊息範本</label>
-              <textarea v-model="form.userPromptTemplate" rows="5"></textarea>
-              <span class="hint">
-                可用 <code v-pre>{{參數名稱}}</code> 代入呼叫端參數；內建：<code v-pre>{{today}}</code>、<code v-pre>{{fileCount}}</code>、<code v-pre>{{fileNames}}</code>。
-                檔案（圖片 / PDF）會放在這段文字之前。
-              </span>
+              <CodeEditor
+                ref="systemEditor"
+                v-model="form.systemPrompt"
+                language="prompt"
+                title="系統提示詞（System prompt）"
+                height="360px"
+                placeholder="描述模型的角色、辨識規則、欄位格式要求…"
+                :variables="editorVariables"
+                @save="saveDraft()"
+              />
+              <span class="hint">辨識規則都寫在這裡；回傳格式由「輸出結構」決定。系統會自動附加：作答規則（只依文件內容、符合輸出結構、看不清楚填 null）、今天日期、檔案數量與檔名標示，不需要自己寫。</span>
             </div>
+
+            <div class="insert-bar">
+              <span class="small muted">插入參數到系統提示詞游標位置：</span>
+              <button
+                v-for="name in definedNames"
+                :key="name"
+                class="btn sm"
+                :class="{ unused: unusedParams.includes(name) }"
+                :title="unusedParams.includes(name) ? '尚未使用：模型看不到這個參數' : '已使用'"
+                @click="insertPlaceholder(name)"
+              >{{ ph(name) }}</button>
+              <span v-if="definedNames.length === 0" class="faint small">（尚未定義參數，可到「參數」分頁新增）</span>
+            </div>
+
+            <div v-if="unusedParams.length" class="notice warn" style="margin-bottom: 10px">
+              參數 {{ unusedParams.map(ph).join('、') }} 沒有寫在系統提示詞中，也沒有設定「帶入系統提示詞」：呼叫端傳入的值會被檢查與記錄，但<strong>模型看不到</strong>。
+            </div>
+            <div v-if="unknownPlaceholders.length" class="notice error" style="margin-bottom: 10px">
+              {{ unknownPlaceholders.map(ph).join('、') }} 不是已定義的參數，送出時會被代入空字串。請到「參數」分頁新增，或檢查拼字。
+            </div>
+
+            <details v-if="definedNames.length" class="preview" open>
+              <summary class="small">預覽代入參數後的系統提示詞（以參數預設值示範）</summary>
+              <pre class="block" style="margin-top: 8px">{{ previewSystem || '（空白）' }}</pre>
+            </details>
             <div class="field">
               <label>版本備註</label>
               <input v-model="form.notes" placeholder="這個版本改了什麼" />
@@ -312,34 +494,94 @@ const statusText: Record<string, string> = { Draft: '草稿', Published: '對外
           <!-- 參數 -->
           <template v-else-if="tab === 'params'">
             <p class="muted small" style="margin-top: 0">
-              呼叫端以 <code>params</code>（JSON）或表單欄位傳入。未定義的參數會被拒絕，必填參數缺少也會回 400。
+              呼叫端每次呼叫時傳入參數值。要讓模型看到，在系統提示詞寫 <code>{{ ph('名稱') }}</code>，或勾選「附加到系統提示詞」。
             </p>
             <div v-if="errors.parameters" class="notice error" style="margin-bottom: 12px">{{ errors.parameters.join('、') }}</div>
-            <table class="table params">
-              <thead>
-                <tr><th>名稱</th><th>顯示名稱</th><th>型別</th><th>必填</th><th>預設值</th><th>選項（逗號分隔）</th><th>說明</th><th></th></tr>
-              </thead>
-              <tbody>
-                <tr v-for="(p, i) in form.parameters" :key="i">
-                  <td><input v-model="p.name" class="mono" placeholder="language" /></td>
-                  <td><input v-model="p.label" /></td>
-                  <td>
-                    <select v-model="p.type">
-                      <option value="string">文字</option>
-                      <option value="number">數字</option>
-                      <option value="boolean">是 / 否</option>
-                      <option value="enum">選項</option>
-                    </select>
-                  </td>
-                  <td><input v-model="p.required" type="checkbox" /></td>
-                  <td><input v-model="p.default" /></td>
-                  <td><input v-model="optionsText[i]" :disabled="p.type !== 'enum'" /></td>
-                  <td><input v-model="p.description" /></td>
-                  <td><button class="btn ghost sm danger" @click="removeParam(i)">✕</button></td>
-                </tr>
-                <tr v-if="form.parameters.length === 0"><td colspan="8" class="empty">沒有參數</td></tr>
-              </tbody>
-            </table>
+
+            <div v-for="(p, i) in form.parameters" :key="i" class="param-card">
+              <button class="btn ghost sm danger pc-remove" title="刪除參數" @click="removeParam(i)">✕ 刪除</button>
+              <div class="pc-form">
+                <label class="pc-label">名稱</label>
+                <div>
+                  <input v-model="p.name" class="mono" placeholder="language（呼叫端用這個名稱傳值）" />
+                  <div v-if="isReserved(p.name)" class="small" style="color: var(--danger)">保留字，請換名稱</div>
+                </div>
+                <label class="pc-label">顯示名稱</label>
+                <input v-model="p.label" placeholder="文件語言" />
+
+                <label class="pc-label">型別</label>
+                <select v-model="p.type" @change="onTypeChange(p)">
+                  <option value="string">文字</option>
+                  <option value="number">數字</option>
+                  <option value="boolean">是 / 否</option>
+                  <option value="enum">從選項挑一個</option>
+                  <option value="multi">從選項挑多個</option>
+                </select>
+                <label class="pc-label">必填</label>
+                <label class="check"><input v-model="p.required" type="checkbox" /> 呼叫端一定要傳</label>
+
+                <template v-if="p.type === 'enum' || p.type === 'multi'">
+                  <label class="pc-label">選項</label>
+                  <div class="chips pc-wide">
+                    <span v-for="(o, j) in p.options ?? []" :key="o" class="chip">
+                      {{ o }}<button title="移除" @click="removeOption(p, j)">×</button>
+                    </span>
+                    <input
+                      v-model="optionDraft[i]"
+                      class="chip-input"
+                      placeholder="輸入選項後按 Enter"
+                      @keydown.enter.prevent="addOptions(p, i)"
+                      @blur="addOptions(p, i)"
+                    />
+                  </div>
+                </template>
+
+                <label class="pc-label">預設值</label>
+                <div class="pc-wide">
+                  <select v-if="p.type === 'enum'" v-model="p.default">
+                    <option :value="null">（無）</option>
+                    <option v-for="o in p.options ?? []" :key="o" :value="o">{{ o }}</option>
+                  </select>
+                  <div v-else-if="p.type === 'multi'" class="multi-default">
+                    <label v-for="o in p.options ?? []" :key="o" class="check">
+                      <input type="checkbox" :checked="defaultPicked(p).includes(o)" @change="toggleDefault(p, o, ($event.target as HTMLInputElement).checked)" />
+                      {{ o }}
+                    </label>
+                    <span v-if="!(p.options ?? []).length" class="faint small">先新增選項</span>
+                  </div>
+                  <select v-else-if="p.type === 'boolean'" v-model="p.default">
+                    <option :value="null">（無）</option>
+                    <option value="true">是</option>
+                    <option value="false">否</option>
+                  </select>
+                  <input v-else v-model="p.default" :type="p.type === 'number' ? 'number' : 'text'" placeholder="呼叫端沒傳時使用" />
+                </div>
+
+                <label class="pc-label">系統提示詞</label>
+                <div class="pc-wide">
+                  <label class="check" style="height: 22px">
+                    <input
+                      type="checkbox"
+                      :checked="!!p.promptTarget && p.promptTarget !== 'none'"
+                      @change="setAppend(p, ($event.target as HTMLInputElement).checked)"
+                    />
+                    附加到系統提示詞最後
+                  </label>
+                </div>
+                <template v-if="p.promptTarget && p.promptTarget !== 'none'">
+                  <span />
+                  <div class="pc-wide">
+                    <input v-model="p.promptText" :placeholder="`${p.label || p.name || '顯示名稱'}：${ph('value')}`" />
+                    <div class="faint small" style="margin-top: 4px">{{ ph('value') }} 會換成呼叫端傳入的值，其他文字可自由修改</div>
+                    <div v-if="paramPreview(p)" class="inject-preview small">→ {{ paramPreview(p) }}</div>
+                  </div>
+                </template>
+
+                <label class="pc-label">說明</label>
+                <input v-model="p.description" class="pc-wide" placeholder="選填，顯示在實驗室與 API 說明" />
+              </div>
+            </div>
+            <div v-if="form.parameters.length === 0" class="empty" style="padding: 18px 0">沒有參數</div>
             <button class="btn sm" style="margin-top: 10px" @click="addParam">＋ 新增參數</button>
           </template>
 
@@ -347,27 +589,42 @@ const statusText: Record<string, string> = { Draft: '草稿', Published: '對外
           <template v-else-if="tab === 'schema'">
             <div class="schema">
               <div>
-                <div class="row" style="margin-bottom: 6px">
-                  <strong class="small">JSON Schema</strong>
-                  <span class="spacer" />
-                  <button class="btn sm" @click="formatSchema">格式化 / 檢查</button>
-                </div>
-                <textarea v-model="schemaText" class="code" rows="24" spellcheck="false" @blur="parseSchema"></textarea>
+                <CodeEditor v-model="schemaText" language="json" title="JSON Schema" height="560px" @blur="parseSchema" @save="saveDraft()">
+                  <template #actions>
+                    <button class="btn sm" type="button" @click="formatSchema">格式化並檢查</button>
+                  </template>
+                </CodeEditor>
+                <div v-if="schemaOk && !schemaError" class="notice ok" style="margin-top: 8px">✓ {{ schemaOk }}</div>
                 <div v-if="schemaError || errors.outputSchema" class="notice error" style="margin-top: 8px">
                   {{ schemaError || errors.outputSchema?.[0] }}
                 </div>
               </div>
               <div>
-                <strong class="small">欄位預覽</strong>
-                <table class="table" style="margin-top: 6px">
+                <div class="row" style="min-height: 28px">
+                  <strong class="small">欄位預覽</strong>
+                  <span class="spacer" />
+                  <template v-if="hasNested">
+                    <button class="btn sm ghost" type="button" @click="setAllCollapsed(false)">全部展開</button>
+                    <button class="btn sm ghost" type="button" @click="setAllCollapsed(true)">全部收合</button>
+                  </template>
+                </div>
+                <table class="table schema-tree" style="margin-top: 6px">
                   <thead><tr><th>欄位</th><th>型別</th><th>說明</th></tr></thead>
                   <tbody>
-                    <tr v-for="f in schemaFields" :key="f.name">
-                      <td><code>{{ f.name }}</code><span v-if="f.required" style="color: var(--danger)">*</span></td>
-                      <td class="small">{{ f.type }}</td>
-                      <td class="small muted">{{ f.description }}</td>
+                    <tr v-for="f in visibleRows" :key="f.path" :class="{ nested: f.depth > 0 }">
+                      <td class="field-name" :style="{ paddingLeft: `${10 + f.depth * 18}px` }">
+                        <button v-if="f.hasChildren" class="tree-toggle" type="button" :title="collapsed.has(f.path) ? '展開' : '收合'" @click="toggleRow(f.path)">
+                          {{ collapsed.has(f.path) ? '▸' : '▾' }}
+                        </button>
+                        <span v-else class="tree-spacer" />
+                        <code>{{ f.name }}</code><span v-if="f.required" style="color: var(--danger)">*</span>
+                      </td>
+                      <td class="small type-cell">
+                        {{ typeLabel(f.type).main }}<span v-if="typeLabel(f.type).nullable" class="nullable">可空</span>
+                      </td>
+                      <td class="small muted wrap">{{ f.description }}</td>
                     </tr>
-                    <tr v-if="schemaFields.length === 0"><td colspan="3" class="empty">—</td></tr>
+                    <tr v-if="schemaRows.length === 0"><td colspan="3" class="empty">—</td></tr>
                   </tbody>
                 </table>
                 <div class="faint small" style="margin-top: 10px; line-height: 1.7">
@@ -527,6 +784,137 @@ fieldset {
   margin: 0;
   min-width: 0;
 }
+.example-bar,
+.insert-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.example-bar {
+  padding: 10px 12px;
+  border: 1px dashed var(--border-strong);
+  border-radius: 6px;
+  background: var(--panel-2);
+}
+.example-bar select {
+  width: auto;
+}
+.insert-bar .btn {
+  font-family: var(--mono);
+  font-size: 12px;
+}
+.insert-bar .btn.unused {
+  border-color: var(--warn);
+  color: var(--warn);
+}
+.param-card {
+  position: relative;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 14px 16px;
+  margin-bottom: 12px;
+  background: var(--panel);
+}
+.pc-remove {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+}
+.pc-form {
+  display: grid;
+  grid-template-columns: 84px minmax(0, 1fr) 84px minmax(0, 1fr);
+  gap: 10px 12px;
+  align-items: center;
+  padding-right: 64px;
+}
+.pc-wide {
+  grid-column: 2 / -1;
+}
+.pc-label {
+  font-size: 13px;
+  color: var(--text-2);
+  margin: 0;
+}
+.multi-default {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+}
+.inject-preview {
+  margin-top: 4px;
+}
+.chips {
+  flex: 1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 4px 6px;
+  min-height: 36px;
+  background: var(--input-bg);
+}
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 4px 2px 8px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-size: 13px;
+}
+.chip button {
+  border: none;
+  background: none;
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1;
+  padding: 0 4px;
+}
+.chips .chip-input {
+  border: none !important;
+  box-shadow: none !important;
+  flex: 1;
+  min-width: 140px;
+  padding: 4px;
+  background: transparent;
+}
+.params tr.main td {
+  border-bottom: none;
+  padding-bottom: 2px;
+}
+.params tr.sub td {
+  padding-top: 2px;
+}
+.inject {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.inject .inject-text {
+  flex: 1;
+  min-width: 260px;
+}
+.inject-preview {
+  color: var(--accent-text);
+  font-family: var(--mono);
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.preview {
+  margin-bottom: 14px;
+}
+.preview pre.block {
+  white-space: pre-wrap;
+  max-height: 240px;
+  font-size: 12px;
+}
 .conf-box {
   display: flex;
   flex-direction: column;
@@ -554,9 +942,51 @@ fieldset {
 .versions li:last-child {
   border-bottom: none;
 }
+.schema-tree td {
+  vertical-align: top;
+}
+.schema-tree .field-name {
+  white-space: nowrap;
+}
+.schema-tree tr.nested td {
+  background: var(--panel-2);
+}
+.schema-tree .type-cell {
+  font-family: var(--mono);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.schema-tree .nullable {
+  margin-left: 4px;
+  padding: 0 5px;
+  border-radius: 4px;
+  font-family: var(--font);
+  font-size: 11px;
+  background: var(--badge-bg);
+  color: var(--text-2);
+}
+.schema-tree th,
+.schema-tree td {
+  padding-left: 8px;
+  padding-right: 8px;
+}
+.tree-toggle {
+  border: none;
+  background: none;
+  cursor: pointer;
+  width: 16px;
+  padding: 0;
+  margin-right: 2px;
+  color: var(--text-2);
+  font-size: 11px;
+}
+.tree-spacer {
+  display: inline-block;
+  width: 18px;
+}
 .schema {
   display: grid;
-  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
   gap: 16px;
 }
 .params td {

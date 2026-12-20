@@ -83,7 +83,13 @@ async function save() {
 }
 
 async function regenerate(c: Client) {
-  if (!confirm(`重新產生「${c.name}」的 API 金鑰？舊金鑰會立即失效。`)) return
+  const ok = await app.ask({
+    title: '重新產生 API 金鑰？',
+    message: `「${c.name}」的舊金鑰會立即失效，呼叫端要改用新金鑰才能繼續呼叫。`,
+    confirmText: '重新產生',
+    danger: true,
+  })
+  if (!ok) return
   try {
     const r = await adminApi.regenerateKey(c.id)
     secret.value = { title: `「${c.name}」的新金鑰`, apiKey: r.apiKey, callbackSecret: null }
@@ -94,7 +100,13 @@ async function regenerate(c: Client) {
 }
 
 async function regenerateCallback(c: Client) {
-  if (!confirm(`重新產生「${c.name}」的通知簽章密鑰？`)) return
+  const ok = await app.ask({
+    title: '重新產生通知簽章密鑰？',
+    message: `「${c.name}」接收結果通知的系統需要改用新密鑰驗證簽章，否則會驗證失敗。`,
+    confirmText: '重新產生',
+    danger: true,
+  })
+  if (!ok) return
   try {
     const r = await adminApi.regenerateCallbackSecret(c.id)
     secret.value = { title: `「${c.name}」的通知簽章密鑰`, apiKey: null, callbackSecret: r.callbackSecret }
@@ -104,7 +116,13 @@ async function regenerateCallback(c: Client) {
 }
 
 async function remove(c: Client) {
-  if (!confirm(`確定刪除呼叫端「${c.name}」？此金鑰會立即失效。`)) return
+  const ok = await app.ask({
+    title: '確認刪除呼叫端？',
+    message: `將刪除呼叫端「${c.name}」，它的 API 金鑰會立即失效。已記錄的辨識紀錄會保留。`,
+    confirmText: '刪除',
+    danger: true,
+  })
+  if (!ok) return
   try {
     await adminApi.deleteClient(c.id)
     app.toast('已刪除')
@@ -146,7 +164,7 @@ function toggleRecognizer(code: string, on: boolean) {
           <tr v-for="c in list" :key="c.id" class="clickable" @click="edit(c)">
             <td>
               <strong>{{ c.name }}</strong> <span v-if="!c.isEnabled" class="badge">停用</span>
-              <div v-if="c.description" class="faint small">{{ c.description }}</div>
+              <div v-if="c.description" class="faint small sub-text">{{ c.description }}</div>
             </td>
             <td class="mono small">{{ c.keyPrefix }}…</td>
             <td class="small">{{ c.allowedRecognizers.length ? c.allowedRecognizers.join('、') : '全部' }}</td>

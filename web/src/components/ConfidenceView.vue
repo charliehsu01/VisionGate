@@ -28,7 +28,7 @@ function level(score: number, threshold: number) {
         <tr v-for="f in report.fields" :key="f.path">
           <td><code>{{ f.path }}</code></td>
           <td class="num"><span class="badge" :class="level(f.score, report.threshold)">{{ (f.score * 100).toFixed(0) }}</span></td>
-          <td class="small muted">{{ f.reason ?? '—' }}</td>
+          <td class="small muted wrap">{{ f.reason ?? '—' }}</td>
         </tr>
       </tbody>
     </table>

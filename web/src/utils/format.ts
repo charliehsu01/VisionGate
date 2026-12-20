@@ -57,6 +57,7 @@ export const kindLabels: Record<ConnectionKind, string> = {
   AzureOpenAi: 'Azure OpenAI',
   Foundry: 'Microsoft Foundry',
   Anthropic: 'Anthropic Claude',
+  OpenAiCompatible: 'OpenAI 相容',
 }
 
 export const protocolLabels: Record<WireProtocol, string> = {

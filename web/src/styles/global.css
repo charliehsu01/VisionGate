@@ -374,7 +374,7 @@ table.table {
 
 .table th,
 .table td {
-  padding: 9px 14px;
+  padding: 9px 10px;
   text-align: left;
   border-bottom: 1px solid var(--border);
   vertical-align: middle;
@@ -406,8 +406,42 @@ table.table {
   font-variant-numeric: tabular-nums;
 }
 
+/* 表格欄位預設不換行（名稱、日期、數字、標籤），只有標記 .wrap 的長文字欄位（說明、錯誤訊息）才換行 */
+.table td,
+.nowrap {
+  white-space: nowrap;
+}
+.table th:first-child,
+.table td:first-child {
+  padding-left: 14px;
+}
+.table th:last-child,
+.table td:last-child {
+  padding-right: 14px;
+}
+.table td.ellipsis {
+  max-width: 200px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.table td.wrap,
+.table.wrap-all td {
+  white-space: normal;
+  min-width: 180px;
+}
+.table td .sub-text {
+  white-space: normal;
+  max-width: 360px;
+}
+
+/* 表格放不下時左右捲動，不擠壓文字 */
+.card:has(> table.table) {
+  overflow-x: auto;
+}
+
 /* ---------- 標籤 ---------- */
 .badge {
+  white-space: nowrap;
   display: inline-flex;
   align-items: center;
   gap: 4px;

@@ -11,6 +11,7 @@ namespace VisionGate.Infrastructure.Providers;
 /// 以「列出模型」API 測試連線：
 /// Anthropic：GET /v1/models；Foundry（Claude）：GET /anthropic/v1/models；
 /// Azure OpenAI / Foundry（OpenAI 相容）：GET /openai/v1/models，或傳統路由 GET /openai/models?api-version=…
+/// OpenAI 相容：GET {基底網址}/models（Bearer 金鑰，可不填）。
 /// 部分端點不提供模型清單（404），此時只能確認網址可達，認證需在模型頁測試。
 /// </summary>
 public sealed class ConnectionTester(IHttpClientFactory httpFactory, AzureTokenProvider tokens) : IConnectionTester
@@ -19,18 +20,21 @@ public sealed class ConnectionTester(IHttpClientFactory httpFactory, AzureTokenP
     {
         var sw = Stopwatch.StartNew();
         var baseUrl = connection.Endpoint.TrimEnd('/');
-        var url = connection.Protocol == WireProtocol.AnthropicMessages
-            ? connection.Kind == ConnectionKind.Foundry ? $"{baseUrl}/anthropic/v1/models" : $"{baseUrl}/v1/models"
-            : connection.Kind == ConnectionKind.AzureOpenAi && !string.IsNullOrWhiteSpace(connection.ApiVersion)
-                ? $"{baseUrl}/openai/models?api-version={Uri.EscapeDataString(connection.ApiVersion!)}"
-                : $"{baseUrl}/openai/v1/models";
+        var compatible = connection.Kind == ConnectionKind.OpenAiCompatible;
+        var url = compatible
+            ? $"{baseUrl}/models"
+            : connection.Protocol == WireProtocol.AnthropicMessages
+                ? connection.Kind == ConnectionKind.Foundry ? $"{baseUrl}/anthropic/v1/models" : $"{baseUrl}/v1/models"
+                : connection.Kind == ConnectionKind.AzureOpenAi && !string.IsNullOrWhiteSpace(connection.ApiVersion)
+                    ? $"{baseUrl}/openai/models?api-version={Uri.EscapeDataString(connection.ApiVersion!)}"
+                    : $"{baseUrl}/openai/v1/models";
 
         string? bearer = null;
         try
         {
             if (connection.AuthMode == ConnectionAuthMode.EntraId)
                 bearer = await tokens.GetTokenAsync(connection.EffectiveTokenScope, ct);
-            else if (string.IsNullOrWhiteSpace(apiKey))
+            else if (string.IsNullOrWhiteSpace(apiKey) && !compatible)
                 return Fail("沒有 API 金鑰（或已儲存的金鑰無法解密，請重新輸入）。");
         }
         catch (ProviderException ex)
@@ -41,6 +45,10 @@ public sealed class ConnectionTester(IHttpClientFactory httpFactory, AzureTokenP
         using var request = new HttpRequestMessage(HttpMethod.Get, url);
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         if (bearer is not null) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearer);
+        else if (compatible)
+        {
+            if (!string.IsNullOrWhiteSpace(apiKey)) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
+        }
         else if (connection.Protocol == WireProtocol.AnthropicMessages) request.Headers.Add("x-api-key", apiKey);
         else request.Headers.Add("api-key", apiKey);
         if (connection.Protocol == WireProtocol.AnthropicMessages) request.Headers.Add("anthropic-version", AnthropicMessagesClient.ApiVersion);

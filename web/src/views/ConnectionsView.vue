@@ -5,7 +5,7 @@ import { ApiError, errorMessage } from '@/api/http'
 import type { Connection, ConnectionInput, ConnectionKind, ConnectionTestResult } from '@/api/types'
 import Modal from '@/components/Modal.vue'
 import { useAppStore } from '@/stores/app'
-import { formatDate, formatMs, kindLabels, protocolLabels } from '@/utils/format'
+import { formatDate, formatMs, formatRelative, kindLabels, protocolLabels } from '@/utils/format'
 
 const app = useAppStore()
 const list = ref<Connection[]>([])
@@ -18,6 +18,33 @@ const claudeModels = [
   { id: 'claude-opus-5-5', label: 'Claude Opus 5.5（最強，較慢、較貴）', short: 'opus' },
 ]
 const autoModels = ref<string[]>(['claude-sonnet-5-5'])
+// OpenAI 相容：從「測試連線」取得的清單勾選，或手動輸入模型名稱
+const compatPicked = ref<string[]>([])
+const compatManual = ref('')
+const compatPresets = [
+  { label: 'OpenAI 官方', endpoint: 'https://api.openai.com/v1', name: 'openai', models: 'gpt-4o, gpt-4.1-mini' },
+  { label: 'Google Gemini', endpoint: 'https://generativelanguage.googleapis.com/v1beta/openai', name: 'gemini', models: 'gemini-2.5-flash' },
+  { label: 'OpenRouter', endpoint: 'https://openrouter.ai/api/v1', name: 'openrouter', models: '' },
+  { label: 'Ollama（本機）', endpoint: 'http://localhost:11434/v1', name: 'ollama', models: 'qwen2.5vl' },
+  { label: 'LM Studio（本機）', endpoint: 'http://localhost:1234/v1', name: 'lmstudio', models: '' },
+  { label: 'vLLM（自架）', endpoint: 'http://localhost:8000/v1', name: 'vllm', models: '' },
+]
+let lastPreset: (typeof compatPresets)[number] | null = null
+function applyPreset(p: (typeof compatPresets)[number]) {
+  if (!editing.value) return
+  const form = editing.value.form
+  form.endpoint = p.endpoint
+  // 只覆蓋空白或上一個常用服務帶入的值，不動使用者自己輸入的內容
+  if (!form.name || form.name === lastPreset?.name) form.name = p.name
+  if (!compatManual.value || compatManual.value === lastPreset?.models) compatManual.value = p.models
+  compatPicked.value = []
+  lastPreset = p
+  formTest.value = null
+}
+const compatModelNames = computed(() => {
+  const manual = compatManual.value.split(/[,，、\s]+/).map((x) => x.trim()).filter(Boolean)
+  return [...new Set([...compatPicked.value, ...manual])]
+})
 const errors = ref<Record<string, string[]>>({})
 const saving = ref(false)
 const testing = ref<string | null>(null)
@@ -37,6 +64,10 @@ const templates: Record<ConnectionKind, { endpoint: string; hint: string }> = {
     endpoint: 'https://api.anthropic.com',
     hint: '金鑰在 platform.claude.com → Settings → API keys（帳號需先購買 API 額度）。建立時可一併建立模型，不用再到「② 模型」頁設定。',
   },
+  OpenAiCompatible: {
+    endpoint: 'https://api.openai.com/v1',
+    hint: '填服務文件上的基底網址（通常以 /v1 結尾）。OpenAI 官方、Gemini、OpenRouter 需要金鑰；Ollama、LM Studio 等本機服務通常可留空。',
+  },
 }
 
 async function load() {
@@ -55,6 +86,9 @@ function create(kind: ConnectionKind = 'AzureOpenAi') {
   errors.value = {}
   formTest.value = null
   autoModels.value = ['claude-sonnet-5-5']
+  compatPicked.value = []
+  compatManual.value = ''
+  lastPreset = null
   editing.value = {
     id: null,
     hasKey: false,
@@ -63,7 +97,7 @@ function create(kind: ConnectionKind = 'AzureOpenAi') {
       name: '',
       kind,
       foundryProtocol: 'OpenAiChatCompletions',
-      endpoint: kind === 'Anthropic' ? templates.Anthropic.endpoint : '',
+      endpoint: kind === 'Anthropic' ? templates.Anthropic.endpoint : kind === 'OpenAiCompatible' ? 'https://api.openai.com/v1' : '',
       authMode: 'ApiKey',
       apiKey: '',
       apiVersion: null,
@@ -114,6 +148,9 @@ async function save() {
     if (isNew && saved.kind === 'Anthropic' && autoModels.value.length) {
       const created = await createClaudeModels(saved.id, saved.name)
       app.toast(created.length ? `已儲存連線，並建立模型：${created.join('、')}` : '已儲存連線')
+    } else if (isNew && saved.kind === 'OpenAiCompatible' && compatModelNames.value.length) {
+      const created = await createCompatModels(saved.id, saved.name, compatModelNames.value)
+      app.toast(created.length ? `已儲存連線，並建立模型：${created.join('、')}` : '已儲存連線')
     } else {
       app.toast('已儲存連線')
     }
@@ -162,6 +199,42 @@ async function createClaudeModels(connectionId: string, connectionName: string):
   return created
 }
 
+// OpenAI 相容：模型名稱直接當顯示名稱（重複時加上連線名稱）；PDF 先轉圖片（多數服務不能直接讀 PDF）
+async function createCompatModels(connectionId: string, connectionName: string, ids: string[]): Promise<string[]> {
+  const existing = new Set((await adminApi.models()).map((m) => m.name))
+  const created: string[] = []
+  for (const id of ids) {
+    const short = id.split('/').pop() ?? id
+    let name = short
+    if (existing.has(name)) name = `${connectionName}-${short}`
+    try {
+      await adminApi.saveModel(null, {
+        name,
+        connectionId,
+        modelName: id,
+        temperature: null,
+        maxOutputTokens: 4096,
+        reasoningEffort: null,
+        imageDetail: 'auto',
+        pdfMode: 'Images',
+        pdfDpi: 150,
+        maxPdfPages: 20,
+        maxImageEdge: 2048,
+        maxConcurrency: 4,
+        inputCostPerMillion: null,
+        outputCostPerMillion: null,
+        isEnabled: true,
+        notes: '建立連線時自動建立',
+      })
+      existing.add(name)
+      created.push(name)
+    } catch (e) {
+      app.toast(`建立模型 ${name} 失敗：${errorMessage(e)}`, 'error')
+    }
+  }
+  return created
+}
+
 async function test(c: Connection) {
   testing.value = c.id
   try {
@@ -191,13 +264,29 @@ async function testForm() {
 }
 
 async function remove(c: Connection) {
-  if (!confirm(`確定刪除連線「${c.name}」？`)) return
+  if (c.modelCount > 0) {
+    await app.ask({
+      title: '無法刪除連線',
+      message: `連線「${c.name}」底下還有 ${c.modelCount} 個模型。請先到「② 模型」刪除或改掉那些模型，再刪除這條連線。\n不想用了也可以先把它停用。`,
+      blocked: true,
+    })
+    return
+  }
+  const ok = await app.ask({
+    title: '確認刪除連線？',
+    message: `將刪除連線「${c.name}」，包含儲存的金鑰。刪除後無法復原。`,
+    confirmText: '刪除',
+    danger: true,
+  })
+  if (!ok) return
   try {
     await adminApi.deleteConnection(c.id)
     app.toast('已刪除')
     await load()
   } catch (e) {
-    app.toast(errorMessage(e), 'error')
+    // 還在使用中（409）：用對話框說明原因，不只是一閃而過的提示
+    if (e instanceof ApiError && e.status === 409) await app.ask({ title: '無法刪除連線', message: e.message, blocked: true })
+    else app.toast(errorMessage(e), 'error')
   }
 }
 </script>
@@ -213,6 +302,7 @@ async function remove(c: Connection) {
         <button class="btn" @click="create('AzureOpenAi')">＋ Azure OpenAI</button>
         <button class="btn" @click="create('Foundry')">＋ Foundry</button>
         <button class="btn" @click="create('Anthropic')">＋ Claude</button>
+        <button class="btn" @click="create('OpenAiCompatible')">＋ OpenAI 相容</button>
       </div>
     </div>
 
@@ -226,23 +316,24 @@ async function remove(c: Connection) {
             <td><strong>{{ c.name }}</strong></td>
             <td>{{ kindLabels[c.kind] }}</td>
             <td><span class="badge">{{ protocolLabels[c.protocol] }}</span></td>
-            <td class="small mono">{{ c.endpoint }}</td>
+            <td class="small mono ellipsis" :title="c.endpoint">{{ c.endpoint.replace(/^https?:\/\//, '') }}</td>
             <td class="small">
               <template v-if="c.authMode === 'EntraId'">Entra ID</template>
               <template v-else-if="c.hasApiKey && c.apiKeyMasked">{{ c.apiKeyMasked }}</template>
               <span v-else-if="c.hasApiKey" class="badge error" title="金鑰無法解密，請重新輸入">金鑰失效</span>
+              <span v-else-if="c.kind === 'OpenAiCompatible'" class="faint">不需金鑰</span>
               <span v-else class="badge warn">未設定金鑰</span>
             </td>
             <td class="num">{{ c.modelCount }}</td>
             <td><span class="badge" :class="c.isEnabled ? 'ok' : ''">{{ c.isEnabled ? '啟用' : '停用' }}</span></td>
-            <td class="small muted">{{ formatDate(c.updatedAt) }}</td>
+            <td class="small muted" :title="formatDate(c.updatedAt)">{{ formatRelative(c.updatedAt) }}</td>
             <td class="row" @click.stop>
               <button class="btn sm" :disabled="testing === c.id" @click="test(c)">{{ testing === c.id ? '測試中…' : '測試連線' }}</button>
               <button class="btn ghost sm danger" @click="remove(c)">刪除</button>
             </td>
           </tr>
           <tr v-if="!loading && list.length === 0">
-            <td colspan="9" class="empty">還沒有連線。先新增 Azure OpenAI、Foundry 或 Claude 的連線，再到「模型」設定要使用的模型。</td>
+            <td colspan="9" class="empty">還沒有連線。先新增 Azure OpenAI、Foundry、Claude 或 OpenAI 相容的連線，再到「模型」設定要使用的模型。</td>
           </tr>
         </tbody>
       </table>
@@ -262,13 +353,21 @@ async function remove(c: Connection) {
             <option value="AzureOpenAi">Azure OpenAI</option>
             <option value="Foundry">Microsoft Foundry</option>
             <option value="Anthropic">Anthropic Claude</option>
+            <option value="OpenAiCompatible">OpenAI 相容（OpenAI、Gemini、Ollama、vLLM…）</option>
           </select>
         </div>
       </div>
+      <div v-if="kind === 'OpenAiCompatible'" class="field">
+        <label>常用服務</label>
+        <div class="presets">
+          <button v-for="p in compatPresets" :key="p.label" type="button" class="btn sm" @click="applyPreset(p)">{{ p.label }}</button>
+        </div>
+      </div>
       <div class="field">
-        <label>端點網址</label>
+        <label>{{ kind === 'OpenAiCompatible' ? '基底網址（Base URL）' : '端點網址' }}</label>
         <input v-model="editing.form.endpoint" :placeholder="templates[kind].endpoint" />
-        <span class="hint">填資源根網址即可；貼上含 /openai/v1、/anthropic 的完整網址也會自動整理。</span>
+        <span v-if="kind === 'OpenAiCompatible'" class="hint">會呼叫「基底網址/chat/completions」；貼上含 /chat/completions 的完整網址也會自動整理。</span>
+        <span v-else class="hint">填資源根網址即可；貼上含 /openai/v1、/anthropic 的完整網址也會自動整理。</span>
         <span v-if="errors.endpoint" class="error">{{ errors.endpoint[0] }}</span>
       </div>
       <div v-if="kind === 'Foundry'" class="field">
@@ -282,7 +381,7 @@ async function remove(c: Connection) {
       <div class="grid grid-2" style="gap: 0 14px">
         <div class="field">
           <label>認證方式</label>
-          <select v-model="editing.form.authMode" :disabled="kind === 'Anthropic'">
+          <select v-model="editing.form.authMode" :disabled="kind === 'Anthropic' || kind === 'OpenAiCompatible'">
             <option value="ApiKey">API 金鑰</option>
             <option value="EntraId">Microsoft Entra ID</option>
           </select>
@@ -294,7 +393,7 @@ async function remove(c: Connection) {
         </div>
       </div>
       <div v-if="editing.form.authMode === 'ApiKey'" class="field">
-        <label>API 金鑰</label>
+        <label>API 金鑰<span v-if="kind === 'OpenAiCompatible'" class="faint">（本機服務可留空）</span></label>
         <input
           v-model="editing.form.apiKey"
           type="password"
@@ -322,6 +421,27 @@ async function remove(c: Connection) {
           <input v-model="autoModels" type="checkbox" :value="m.id" /> {{ m.label }}
         </label>
         <span class="hint">勾選的模型會在儲存連線時一起建立（PDF 原生處理），就不用再到「② 模型」頁設定。</span>
+      </div>
+      <div v-if="!editing.id && kind === 'OpenAiCompatible'" class="field auto-models">
+        <div class="label">同時建立模型（之後可在「② 模型」頁增減）</div>
+        <template v-if="formTest?.models.length">
+          <div class="small muted" style="margin-bottom: 4px">從服務取得的模型（勾選要建立的）：</div>
+          <div class="models pick">
+            <label v-for="m in formTest.models" :key="m" class="check small mono">
+              <input v-model="compatPicked" type="checkbox" :value="m" /> {{ m }}
+            </label>
+          </div>
+        </template>
+        <div class="field" style="margin: 8px 0 0">
+          <input v-model="compatManual" class="mono" placeholder="模型名稱，例如 gpt-4o、qwen2.5vl（多個用逗號分隔）" />
+          <span class="hint">
+            按下方「測試連線」可取得服務上的模型清單來勾選；清單取不到時直接輸入模型名稱。
+            建立的模型 PDF 會先轉成圖片再送（多數服務不能直接讀 PDF）。
+          </span>
+        </div>
+        <div v-if="compatModelNames.length" class="small" style="margin-top: 6px">
+          將建立：<code v-for="m in compatModelNames" :key="m" style="margin-right: 6px">{{ m }}</code>
+        </div>
       </div>
       <label class="check"><input v-model="editing.form.isEnabled" type="checkbox" /> 啟用</label>
       <div v-if="formTest" style="margin-top: 14px">
@@ -361,6 +481,21 @@ async function remove(c: Connection) {
   border: 1px solid var(--border);
   border-radius: 6px;
   background: var(--panel-2);
+}
+.presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.models.pick {
+  flex-direction: column;
+  flex-wrap: nowrap;
+  gap: 4px;
+  max-height: 180px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel);
 }
 .models {
   display: flex;

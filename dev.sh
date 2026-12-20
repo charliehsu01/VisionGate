@@ -15,7 +15,8 @@ if ! dotnet --list-sdks | awk -F. '{ if ($1 >= 10) found=1 } END { exit !found }
   exit 1
 fi
 command -v npm >/dev/null || { echo "❌ 請先安裝 Node.js 20.19 以上：https://nodejs.org/"; exit 1; }
-[ -d web/node_modules ] || (cd web && npm install)
+# 第一次或套件有變動（package-lock.json 比已安裝的新）時安裝
+{ [ -f web/node_modules/.package-lock.json ] && ! [ web/package-lock.json -nt web/node_modules/.package-lock.json ]; } || (cd web && npm install)
 
 # 上一次沒關乾淨的程序還佔著 port 時，先提醒
 for port in 5090 5173; do

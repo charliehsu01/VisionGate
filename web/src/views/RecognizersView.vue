@@ -65,7 +65,7 @@ async function create() {
             <td><code>{{ r.code }}</code></td>
             <td>
               <strong>{{ r.name }}</strong>
-              <div v-if="r.description" class="faint small">{{ r.description }}</div>
+              <div v-if="r.description" class="faint small sub-text">{{ r.description }}</div>
             </td>
             <td>
               <span v-if="r.publishedVersion" class="badge ok">v{{ r.publishedVersion }}</span>

@@ -2,14 +2,16 @@
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { formatBytes } from '@/utils/format'
 
+const props = defineProps<{ /** 一次只放一個檔案（再放會取代） */ single?: boolean }>()
 const files = defineModel<File[]>({ required: true })
 const dragging = ref(false)
 const input = ref<HTMLInputElement | null>(null)
 const accept = '.png,.jpg,.jpeg,.gif,.webp,.pdf,image/*,application/pdf'
 
 function add(list: FileList | null | undefined) {
-  if (!list) return
-  files.value = [...files.value, ...Array.from(list)]
+  if (!list || list.length === 0) return
+  files.value = props.single ? [list[0]!] : [...files.value, ...Array.from(list)]
+  if (input.value) input.value.value = '' // 讓同一個檔案可以再選一次
 }
 
 function onDrop(e: DragEvent) {
@@ -52,9 +54,10 @@ onUnmounted(() => urls.forEach((u) => URL.revokeObjectURL(u)))
       @drop.prevent="onDrop"
     >
       <div class="icon">⇪</div>
-      <div>拖放圖片或 PDF 到這裡，或<span class="link">點選上傳</span></div>
+      <div v-if="single">拖放一個圖片或 PDF 到這裡，或<span class="link">點選上傳</span>{{ files.length ? '（會取代目前的檔案）' : '' }}</div>
+      <div v-else>拖放圖片或 PDF 到這裡，或<span class="link">點選上傳</span></div>
       <div class="faint small">PNG、JPEG、GIF、WebP、PDF；檔案只用於本次辨識，不會保存</div>
-      <input ref="input" type="file" multiple :accept="accept" hidden @change="add(($event.target as HTMLInputElement).files)" />
+      <input ref="input" type="file" :multiple="!single" :accept="accept" hidden @change="add(($event.target as HTMLInputElement).files)" />
     </div>
     <ul v-if="files.length" class="list">
       <li v-for="(f, i) in files" :key="i + f.name">

@@ -1,6 +1,6 @@
 // 與後端 DTO 對應（camelCase、enum 為字串）
 
-export type ConnectionKind = 'AzureOpenAi' | 'Foundry' | 'Anthropic'
+export type ConnectionKind = 'AzureOpenAi' | 'Foundry' | 'Anthropic' | 'OpenAiCompatible'
 export type WireProtocol = 'OpenAiChatCompletions' | 'AnthropicMessages'
 export type ConnectionAuthMode = 'ApiKey' | 'EntraId'
 export type PdfMode = 'Native' | 'Images'
@@ -100,12 +100,18 @@ export interface ModelTestResult {
 export interface ParameterDefinition {
   name: string
   label?: string | null
-  type: 'string' | 'number' | 'boolean' | 'enum'
+  type: 'string' | 'number' | 'boolean' | 'enum' | 'multi'
   required: boolean
   default?: string | null
   options?: string[] | null
   description?: string | null
+  /** 有值時把 promptText 附加到哪裡：none 不附加、system 系統提示詞、user 辨識指示（使用者訊息） */
+  promptTarget?: PromptTarget | null
+  /** 附加的字串，{{value}} 代表參數值；空白時為「顯示名稱：值」 */
+  promptText?: string | null
 }
+
+export type PromptTarget = 'none' | 'system' | 'user'
 
 export interface RecognizerSummary {
   id: string

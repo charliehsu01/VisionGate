@@ -14,7 +14,7 @@
     "useDefineForClassFields": true,
     "types": ["vite/client"],
     "baseUrl": ".",
-    "paths": { "@/*": ["src/*"] }
+    "paths": { "@/*": ["src/*"], "monaco-esm/*": ["node_modules/monaco-editor/esm/vs/*"] }
   },
   "include": ["src/**/*.ts", "src/**/*.vue"],
   "references": [{ "path": "./tsconfig.node.json" }]

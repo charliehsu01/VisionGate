@@ -11,6 +11,12 @@ public enum ConnectionKind
 
     /// <summary>Anthropic Claude API（https://api.anthropic.com）。</summary>
     Anthropic,
+
+    /// <summary>
+    /// 任何 OpenAI 相容的 Chat Completions 服務：OpenAI 官方、Ollama、vLLM、LM Studio、Gemini、OpenRouter…
+    /// Endpoint 為基底網址（通常以 /v1 結尾），呼叫 {Endpoint}/chat/completions，金鑰用 Bearer（本機服務可不填）。
+    /// </summary>
+    OpenAiCompatible,
 }
 
 /// <summary>
@@ -44,7 +50,10 @@ public sealed class ModelConnection
     /// <summary>Foundry 專用：此連線上的模型使用哪一種協定。其他種類由 Kind 決定。</summary>
     public WireProtocol FoundryProtocol { get; set; } = WireProtocol.OpenAiChatCompletions;
 
-    /// <summary>資源根網址，例如 https://contoso.openai.azure.com、https://contoso.services.ai.azure.com、https://api.anthropic.com。</summary>
+    /// <summary>
+    /// 資源根網址，例如 https://contoso.openai.azure.com、https://contoso.services.ai.azure.com、https://api.anthropic.com；
+    /// OpenAI 相容服務則為基底網址，例如 https://api.openai.com/v1、http://localhost:11434/v1。
+    /// </summary>
     public string Endpoint { get; set; } = "";
 
     public ConnectionAuthMode AuthMode { get; set; } = ConnectionAuthMode.ApiKey;

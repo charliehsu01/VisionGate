@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { buildConnectionString, defaultDbFields, fieldsFromConnectionString, maskConnectionString, type DbFields } from '@/utils/connectionString'
+import { computed, onMounted, ref } from 'vue'
 import { adminApi } from '@/api'
 import { errorMessage } from '@/api/http'
 import type { DatabaseInfo, DatabaseProvider, QueueSettings, QuickLoginSettings, SystemInfo, User } from '@/api/types'
@@ -25,6 +26,31 @@ async function saveQueue() {
 // ---------- 資料庫 ----------
 const db = ref<DatabaseInfo | null>(null)
 const dbForm = ref<{ provider: DatabaseProvider; connectionString: string }>({ provider: 'Sqlite', connectionString: '' })
+// 用表單欄位組連線字串；進階模式才直接編輯字串
+const dbFields = ref<DbFields>(defaultDbFields())
+const dbManual = ref(false)
+const builtConnectionString = computed(() => buildConnectionString(dbForm.value.provider, dbFields.value))
+const effectiveConnectionString = computed(() => (dbManual.value ? dbForm.value.connectionString : builtConnectionString.value))
+const dbMissing = computed(() => {
+  if (dbManual.value) return dbForm.value.connectionString.trim() ? '' : '請輸入連線字串'
+  const f = dbFields.value
+  if (dbForm.value.provider === 'Sqlite') return f.file.trim() ? '' : '請輸入資料庫檔案名稱'
+  if (!f.host.trim()) return '請輸入伺服器'
+  if (f.auth === 'sql' && !f.username.trim()) return '請輸入帳號'
+  if (f.auth === 'sql' && !f.password) return '請輸入密碼'
+  return ''
+})
+function toggleManual(on: boolean) {
+  // 切到進階時帶入目前組好的字串；切回表單時盡量解析回欄位
+  if (on) dbForm.value.connectionString = builtConnectionString.value
+  else if (dbForm.value.connectionString.trim())
+    dbFields.value = fieldsFromConnectionString(dbForm.value.provider, dbForm.value.connectionString)
+  dbManual.value = on
+}
+function loadFieldsFrom(info: DatabaseInfo) {
+  // 目前使用中的設定帶回表單（密碼已遮蔽，需要重新輸入）
+  dbFields.value = fieldsFromConnectionString(info.provider, info.connectionString)
+}
 const dbTest = ref<{ ok: boolean; message: string } | null>(null)
 const dbBusy = ref(false)
 const sourceLabels: Record<string, string> = {
@@ -33,13 +59,12 @@ const sourceLabels: Record<string, string> = {
   appsettings: 'appsettings.json',
   default: '預設值',
 }
-const sqlServerExample = 'Server=sql.example.com,1433;Database=VisionGate;User Id=visiongate;Password=…;TrustServerCertificate=True'
 
 async function testDb() {
   dbBusy.value = true
   dbTest.value = null
   try {
-    dbTest.value = await adminApi.testDatabase(dbForm.value.provider, dbForm.value.connectionString)
+    dbTest.value = await adminApi.testDatabase(dbForm.value.provider, effectiveConnectionString.value)
   } catch (e) {
     dbTest.value = { ok: false, message: errorMessage(e) }
   } finally {
@@ -48,10 +73,16 @@ async function testDb() {
 }
 
 async function saveDb() {
-  if (!confirm('儲存後需要重新啟動服務才會改用新的資料庫。新資料庫會是空的（會自動建立資料表與預設管理員），現有資料不會自動搬移。確定？')) return
+  const ok = await app.ask({
+    title: '切換資料庫？',
+    message: '儲存後需要重新啟動服務才會改用新的資料庫。\n新資料庫會是空的（會自動建立資料表與預設管理員），現有資料不會自動搬移。',
+    confirmText: '儲存',
+    danger: true,
+  })
+  if (!ok) return
   dbBusy.value = true
   try {
-    db.value = await adminApi.saveDatabase(dbForm.value.provider, dbForm.value.connectionString)
+    db.value = await adminApi.saveDatabase(dbForm.value.provider, effectiveConnectionString.value)
     app.toast('已儲存，重新啟動服務後生效')
   } catch (e) {
     app.toast(errorMessage(e), 'error')
@@ -83,7 +114,13 @@ async function saveUser() {
 }
 
 async function removeUser(u: User) {
-  if (!confirm(`刪除使用者「${u.username}」？`)) return
+  const ok = await app.ask({
+    title: '確認刪除使用者？',
+    message: `將刪除使用者「${u.username}」，對方將無法再登入。`,
+    confirmText: '刪除',
+    danger: true,
+  })
+  if (!ok) return
   try {
     await adminApi.deleteUser(u.id)
     await loadUsers()
@@ -125,6 +162,7 @@ onMounted(async () => {
     db.value = d
     system.value = s
     dbForm.value.provider = d.provider
+    loadFieldsFrom(d)
   } catch (e) {
     app.toast(errorMessage(e), 'error')
   }
@@ -232,26 +270,100 @@ onMounted(async () => {
           <h3 style="margin-bottom: 10px">切換資料庫</h3>
           <div class="field">
             <label>資料庫種類</label>
-            <select v-model="dbForm.provider" style="max-width: 320px">
+            <select v-model="dbForm.provider" style="max-width: 320px" @change="dbTest = null">
               <option value="Sqlite">SQLite（本機檔案，免安裝）</option>
               <option value="SqlServer">SQL Server（遠端 MSSQL）</option>
             </select>
           </div>
-          <div class="field">
+
+          <template v-if="!dbManual">
+            <!-- SQLite -->
+            <div v-if="dbForm.provider === 'Sqlite'" class="field" style="max-width: 420px">
+              <label>資料庫檔案</label>
+              <input v-model="dbFields.file" class="mono" placeholder="visiongate.db" />
+              <span class="hint">相對路徑以資料資料夾為準（{{ db.dataDirectory }}），檔案不存在時會自動建立。</span>
+            </div>
+
+            <!-- SQL Server -->
+            <template v-else>
+              <div class="db-grid">
+                <div class="field">
+                  <label>伺服器</label>
+                  <input v-model="dbFields.host" class="mono" placeholder="sql.example.com 或 sql01\SQLEXPRESS" />
+                  <span class="hint">主機名稱或 IP；具名執行個體寫成「主機\執行個體」</span>
+                </div>
+                <div class="field">
+                  <label>連接埠</label>
+                  <input v-model="dbFields.port" class="mono" placeholder="1433" inputmode="numeric" />
+                  <span class="hint">預設 1433</span>
+                </div>
+                <div class="field">
+                  <label>資料庫名稱</label>
+                  <input v-model="dbFields.database" class="mono" placeholder="VisionGate" />
+                  <span class="hint">不存在時會自動建立（帳號需有權限）</span>
+                </div>
+                <div class="field">
+                  <label>驗證方式</label>
+                  <select v-model="dbFields.auth">
+                    <option value="sql">SQL Server 帳號密碼</option>
+                    <option value="windows">Windows 整合驗證</option>
+                    <option value="entra">Microsoft Entra ID（Azure SQL）</option>
+                  </select>
+                </div>
+                <template v-if="dbFields.auth === 'sql'">
+                  <div class="field">
+                    <label>帳號</label>
+                    <input v-model="dbFields.username" autocomplete="off" />
+                  </div>
+                  <div class="field">
+                    <label>密碼</label>
+                    <input v-model="dbFields.password" type="password" autocomplete="new-password" />
+                    <span v-if="db.provider === 'SqlServer' && !dbFields.password" class="hint">基於安全不會顯示目前的密碼，請重新輸入</span>
+                  </div>
+                </template>
+                <div v-else class="field db-span">
+                  <span class="hint" style="margin-top: 0">
+                    {{
+                      dbFields.auth === 'windows'
+                        ? '使用執行服務的 Windows 帳號登入（只適用 Windows 主機，例如 IIS 應用程式集區的身分）。'
+                        : '使用服務所在環境的 Entra ID 身分（受控識別、az login 或環境變數）登入 Azure SQL。'
+                    }}
+                  </span>
+                </div>
+                <div class="field">
+                  <label>連線逾時（秒）</label>
+                  <input v-model="dbFields.timeout" inputmode="numeric" />
+                </div>
+              </div>
+              <div class="row" style="gap: 18px; margin-bottom: 12px">
+                <label class="check"><input v-model="dbFields.encrypt" type="checkbox" /> 加密連線</label>
+                <label class="check" title="內部自簽憑證的 SQL Server 通常需要勾選">
+                  <input v-model="dbFields.trustServerCertificate" type="checkbox" /> 信任伺服器憑證（自簽憑證時勾選）
+                </label>
+              </div>
+            </template>
+
+            <div class="field">
+              <label class="faint small">產生的連線字串</label>
+              <div class="mono small cs-preview">{{ maskConnectionString(builtConnectionString) }}</div>
+            </div>
+          </template>
+
+          <div v-else class="field">
             <label>連線字串</label>
-            <input
-              v-model="dbForm.connectionString"
-              class="mono"
-              :placeholder="dbForm.provider === 'Sqlite' ? 'Data Source=visiongate.db（相對路徑以資料資料夾為準）' : sqlServerExample"
-            />
-            <span v-if="dbForm.provider === 'SqlServer'" class="hint">
-              資料庫不存在時會自動建立（帳號需有權限）。資料表會在啟動時自動建立 / 升級。API 金鑰加密用的金鑰環也存在同一個資料庫。
-            </span>
+            <input v-model="dbForm.connectionString" class="mono" placeholder="Server=…;Database=…;User Id=…;Password=…" />
           </div>
+
+          <label class="check small" style="margin-bottom: 14px">
+            <input type="checkbox" :checked="dbManual" @change="toggleManual(($event.target as HTMLInputElement).checked)" />
+            進階：直接編輯連線字串
+          </label>
+
           <div v-if="dbTest" class="notice" :class="dbTest.ok ? 'ok' : 'error'" style="margin-bottom: 12px">{{ dbTest.message }}</div>
           <div class="row">
-            <button class="btn" :disabled="dbBusy" @click="testDb">測試連線</button>
-            <button class="btn primary" :disabled="dbBusy" @click="saveDb">儲存（重啟後生效）</button>
+            <button class="btn" :disabled="dbBusy || !!dbMissing" @click="testDb">測試連線</button>
+            <button class="btn primary" :disabled="dbBusy || !!dbMissing" @click="saveDb">儲存（重啟後生效）</button>
+            <span v-if="dbMissing" class="faint small">{{ dbMissing }}</span>
           </div>
         </template>
       </div>
@@ -347,3 +459,24 @@ onMounted(async () => {
     </Modal>
   </div>
 </template>
+
+<style scoped>
+.db-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0 14px;
+  max-width: 900px;
+}
+.db-span {
+  grid-column: span 2;
+  align-self: center;
+}
+.cs-preview {
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--panel-2);
+  border: 1px dashed var(--border-strong);
+  overflow-wrap: anywhere;
+  max-width: 900px;
+}
+</style>

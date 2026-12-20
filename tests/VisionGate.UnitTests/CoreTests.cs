@@ -64,6 +64,62 @@ public class SchemaValidatorTests
 
 public class ParameterTests
 {
+    [Fact]
+    public void Multi_accepts_array_or_comma_string_and_validates_options()
+    {
+        var defs = new List<ParameterDefinition>
+        {
+            new("categories", "類別", "multi", Default: "發票,收據", Options: ["發票", "收據", "合約"]),
+        };
+        var fromArray = ParameterRules.Bind(defs, new JsonObject { ["categories"] = new JsonArray("合約", "發票") });
+        Assert.Equal("合約、發票", fromArray["categories"]);
+
+        var fromString = ParameterRules.Bind(defs, new JsonObject { ["categories"] = "收據、合約" });
+        Assert.Equal("收據、合約", fromString["categories"]);
+
+        var fromDefault = ParameterRules.Bind(defs, new JsonObject());
+        Assert.Equal("發票、收據", fromDefault["categories"]);
+
+        Assert.ThrowsAny<Exception>(() => ParameterRules.Bind(defs, new JsonObject { ["categories"] = new JsonArray("發票", "訂單") }));
+    }
+
+    [Fact]
+    public void Compose_appends_param_lines_to_target_and_skips_empty()
+    {
+        var defs = new List<ParameterDefinition>
+        {
+            new("language", "文件語言", PromptTarget: "system", PromptText: "文件語言為 {{value}}，請以此判讀。"),
+            new("outputLanguage", "輸出語言", PromptTarget: "system"),
+            new("note", "補充", PromptTarget: "user", PromptText: "補充說明：{{value}}（共 {{fileCount}} 個檔案）"),
+            new("hidden", PromptTarget: "none"),
+        };
+        var values = new Dictionary<string, string> { ["language"] = "ja", ["outputLanguage"] = "", ["note"] = "只看第一頁", ["hidden"] = "x" };
+        var files = new[] { "a.pdf" };
+
+        var system = PromptRenderer.Compose("你是辨識專家。", PromptTargets.System, defs, values, files);
+        var user = PromptRenderer.Compose("請辨識。", PromptTargets.User, defs, values, files);
+
+        Assert.Equal("你是辨識專家。\n\n文件語言為 ja，請以此判讀。", system);
+        Assert.Equal("請辨識。\n\n補充說明：只看第一頁（共 1 個檔案）", user);
+        Assert.DoesNotContain("x", system + user);
+    }
+
+    [Fact]
+    public void Compose_uses_label_when_prompt_text_blank()
+    {
+        var defs = new List<ParameterDefinition> { new("currency", "預設幣別", PromptTarget: "user") };
+        var result = PromptRenderer.Compose("", PromptTargets.User, defs, new Dictionary<string, string> { ["currency"] = "TWD" }, []);
+        Assert.Equal("預設幣別：TWD", result);
+    }
+
+    [Fact]
+    public void Reserved_parameter_names_are_rejected()
+    {
+        var bag = new ValidationBag();
+        ParameterRules.ValidateDefinitions([new ParameterDefinition("value")], bag);
+        Assert.True(bag.HasErrors);
+    }
+
     private static readonly IReadOnlyList<ParameterDefinition> Defs =
     [
         new("language", Type: "enum", Options: ["zh-TW", "en"], Default: "zh-TW"),
@@ -196,6 +252,15 @@ public class MiscTests
     public void Normalizes_endpoints(string input, string expected) =>
         Assert.Equal(expected, ConnectionService.NormalizeEndpoint(input, ConnectionKind.Foundry));
 
+    [Theory]
+    [InlineData("https://api.openai.com/v1", "https://api.openai.com/v1")]
+    [InlineData("https://api.openai.com/v1/", "https://api.openai.com/v1")]
+    [InlineData("https://api.openai.com/v1/chat/completions", "https://api.openai.com/v1")]
+    [InlineData("http://localhost:11434/v1/models", "http://localhost:11434/v1")]
+    [InlineData("https://generativelanguage.googleapis.com/v1beta/openai/", "https://generativelanguage.googleapis.com/v1beta/openai")]
+    public void Normalize_openai_compatible_keeps_base_path(string input, string expected) =>
+        Assert.Equal(expected, ConnectionService.NormalizeEndpoint(input, ConnectionKind.OpenAiCompatible));
+
     [Fact]
     public void Password_hash_roundtrip()
     {
@@ -275,6 +340,52 @@ public class ConfidenceTests
 
 public class AnthropicSchemaTests
 {
+    private static JsonObject ManyNullables(int count, int optionalExtra = 0)
+    {
+        var props = new JsonObject();
+        var req = new JsonArray();
+        for (var i = 0; i < count; i++)
+        {
+            props[$"f{i}"] = new JsonObject { ["type"] = new JsonArray("string", "null") };
+            req.Add($"f{i}");
+        }
+        for (var i = 0; i < optionalExtra; i++) props[$"o{i}"] = new JsonObject { ["type"] = "string" };
+        return new JsonObject { ["type"] = "object", ["properties"] = props, ["required"] = req };
+    }
+
+    [Fact]
+    public void Fit_keeps_schema_within_limits_untouched()
+    {
+        var fit = AnthropicSchema.Fit(AnthropicSchema.Prepare(ManyNullables(10)));
+        Assert.NotNull(fit.Schema);
+        Assert.Equal(0, fit.Relaxed);
+    }
+
+    [Fact]
+    public void Fit_relaxes_extra_nullable_fields_and_fill_restores_nulls()
+    {
+        var original = ManyNullables(31);
+        var fit = AnthropicSchema.Fit(AnthropicSchema.Prepare(original));
+        Assert.NotNull(fit.Schema);
+        Assert.Equal(15, fit.Relaxed);
+        Assert.Equal(16, fit.Unions);
+        Assert.Equal("string", fit.Schema!["properties"]!["f0"]!["type"]!.ToString());
+        Assert.Equal(16, ((JsonArray)fit.Schema["required"]!).Count);
+
+        var output = new JsonObject { ["f20"] = "x" };
+        AnthropicSchema.FillMissingNulls(output, original);
+        Assert.True(output.ContainsKey("f0"));
+        Assert.Null(output["f0"]);
+        Assert.Equal("x", output["f20"]!.ToString());
+    }
+
+    [Fact]
+    public void Fit_falls_back_to_prompt_mode_when_optional_budget_exhausted()
+    {
+        var fit = AnthropicSchema.Fit(AnthropicSchema.Prepare(ManyNullables(31, optionalExtra: 20)));
+        Assert.Null(fit.Schema);
+    }
+
     [Fact]
     public void Prepare_adds_additional_properties_false_and_moves_constraints()
     {

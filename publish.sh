@@ -11,7 +11,7 @@ RID="${1:-}"
 OUT="publish/VisionGate${RID:+-$RID}"
 
 echo "▶ 建置前端（web → src/VisionGate.Api/wwwroot）"
-( cd web && { [ -d node_modules ] || npm ci; } && npm run build )
+( cd web && { { [ -f node_modules/.package-lock.json ] && ! [ package-lock.json -nt node_modules/.package-lock.json ]; } || npm ci; } && npm run build )
 
 rm -rf "$OUT"
 if [ -n "$RID" ]; then

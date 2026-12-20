@@ -13,6 +13,8 @@ namespace VisionGate.Application.Processing;
 /// <summary>把「辨識版本 + 參數 + 檔案 + 模型選擇」組成 <see cref="ExecutionPlan"/>，並做所有輸入檢查。</summary>
 public sealed class PlanBuilder(IAppDbContext db, IDocumentConverter converter)
 {
+    public const string DefaultInstruction = "請依照系統提示詞的規則辨識以上檔案，並輸出成指定的格式。";
+
     /// <summary>依呼叫代碼取得版本。code 可寫成 invoice@3 指定版本；未指定時使用已發佈版本。</summary>
     public async Task<(Recognizer Recognizer, RecognizerVersion Version)> ResolvePublishedAsync(string codeWithVersion, CancellationToken ct)
     {
@@ -91,12 +93,16 @@ public sealed class PlanBuilder(IAppDbContext db, IDocumentConverter converter)
         if (schemaError is not null || schema is null)
             throw new AppValidationException("outputSchema", $"輸出結構有誤：{schemaError}") { Code = "invalid_schema" };
 
-        var values = ParameterRules.Bind(ParameterRules.Parse(version.ParametersJson), parameters);
-        var userPrompt = PromptRenderer.Render(version.UserPromptTemplate, values, files.Select(f => f.Name).ToList());
+        var defs = ParameterRules.Parse(version.ParametersJson);
+        var values = ParameterRules.Bind(defs, parameters);
+        var fileNames = files.Select(f => f.Name).ToList();
+        var systemPrompt = PromptRenderer.Compose(version.SystemPrompt ?? "", PromptTargets.System, defs, values, fileNames);
+        // 辨識指示固定為預設句，不使用版本中的自訂內容（舊版本的內容一併忽略）。
+        var userPrompt = PromptRenderer.Compose(DefaultInstruction, PromptTargets.User, defs, values, fileNames);
 
         return new ExecutionPlan(
             recognizer.Id, recognizer.Code, version.Status == VersionStatus.Draft ? 0 : version.Version,
-            version.SystemPrompt ?? "", userPrompt, schema, version.StrictSchema, version.ModelStrategy,
+            systemPrompt, userPrompt, schema, version.StrictSchema, version.ModelStrategy,
             Math.Clamp(version.RepairAttempts, 0, 3), models, summaries, values,
             version.ConfidenceEnabled, Math.Clamp(version.ReviewThreshold, 0, 1));
     }

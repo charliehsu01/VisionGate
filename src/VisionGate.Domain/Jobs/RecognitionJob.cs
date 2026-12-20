@@ -14,7 +14,7 @@ public enum JobSource
     /// <summary>呼叫端 API。</summary>
     Api,
 
-    /// <summary>管理介面的測試台。</summary>
+    /// <summary>管理介面的實驗室。</summary>
     Playground,
 }
 
@@ -35,7 +35,7 @@ public sealed class RecognitionJob
 
     public string RecognizerCode { get; set; } = "";
 
-    /// <summary>0 表示草稿（只會出現在測試台）。</summary>
+    /// <summary>0 表示草稿（只會出現在實驗室）。</summary>
     public int Version { get; set; }
 
     public JobStatus Status { get; set; } = JobStatus.Queued;

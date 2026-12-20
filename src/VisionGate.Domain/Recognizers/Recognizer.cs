@@ -57,7 +57,7 @@ public sealed class RecognizerVersion
 
     public string SystemPrompt { get; set; } = "";
 
-    /// <summary>使用者訊息範本，可用 {{參數名稱}} 代入呼叫端參數。</summary>
+    /// <summary>辨識指示（送給模型的使用者訊息，放在檔案之後），可用 {{參數名稱}} 代入呼叫端參數（系統提示詞也可以）。</summary>
     public string UserPromptTemplate { get; set; } = "";
 
     /// <summary>參數定義（JSON 陣列，見 ParameterDefinition）。</summary>

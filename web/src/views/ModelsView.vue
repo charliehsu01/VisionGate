@@ -117,13 +117,21 @@ async function save(thenTest = false) {
 }
 
 async function remove(m: Model) {
-  if (!confirm(`確定刪除模型「${m.name}」？`)) return
+  const ok = await app.ask({
+    title: '確認刪除模型？',
+    message: `將刪除模型「${m.name}」，刪除後無法復原。\n如果還有辨識設定在使用這個模型，系統會阻止刪除；不想用了也可以先把它停用。`,
+    confirmText: '刪除',
+    danger: true,
+  })
+  if (!ok) return
   try {
     await adminApi.deleteModel(m.id)
     app.toast('已刪除')
     await load()
   } catch (e) {
-    app.toast(errorMessage(e), 'error')
+    // 還在使用中（409）：用對話框說明原因，不只是一閃而過的提示
+    if (e instanceof ApiError && e.status === 409) await app.ask({ title: '無法刪除模型', message: e.message, blocked: true })
+    else app.toast(errorMessage(e), 'error')
   }
 }
 
@@ -195,12 +203,18 @@ async function test(m: Model) {
         </div>
       </div>
       <div class="field">
-        <label>{{ connection?.kind === 'Anthropic' ? '模型 ID' : '部署名稱 / 模型 ID' }}</label>
+        <label>{{ connection?.kind === 'Anthropic' ? '模型 ID' : connection?.kind === 'OpenAiCompatible' ? '模型名稱' : '部署名稱 / 模型 ID' }}</label>
         <div class="row">
           <input
             v-model="editing.form.modelName"
             list="model-suggestions"
-            :placeholder="connection?.protocol === 'AnthropicMessages' ? 'claude-sonnet-5-5' : 'Azure 上的部署名稱'"
+            :placeholder="
+              connection?.protocol === 'AnthropicMessages'
+                ? 'claude-sonnet-5-5'
+                : connection?.kind === 'OpenAiCompatible'
+                  ? '服務上的模型名稱，例如 gpt-4o、qwen2.5vl'
+                  : 'Azure 上的部署名稱'
+            "
             class="mono"
           />
           <button class="btn" :disabled="loadingSuggestions || !editing.form.connectionId" @click="loadSuggestions">

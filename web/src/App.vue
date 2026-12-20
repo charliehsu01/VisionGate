@@ -5,6 +5,7 @@ import { authApi } from '@/api'
 import { errorMessage } from '@/api/http'
 import Modal from '@/components/Modal.vue'
 import Toasts from '@/components/Toasts.vue'
+import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import { useAppStore } from '@/stores/app'
 
 const app = useAppStore()
@@ -14,7 +15,7 @@ const router = useRouter()
 const logo = new URL('favicon.svg', document.baseURI).toString()
 const showShell = computed(() => !route.meta.public && !!app.me)
 
-// 依設定流程排列：連線 → 模型 → 辨識設定 → 測試台
+// 依設定流程排列：連線 → 模型 → 辨識設定 → 實驗室
 const nav = [
   { section: '', items: [{ to: '/', label: '總覽', icon: '◧' }] },
   { section: '模型', items: [
@@ -23,7 +24,7 @@ const nav = [
   ] },
   { section: '辨識', items: [
     { to: '/recognizers', label: '③ 辨識設定', icon: '◎' },
-    { to: '/playground', label: '測試台', icon: '▶' },
+    { to: '/playground', label: '實驗室', icon: '▶' },
     { to: '/jobs', label: '辨識紀錄', icon: '☰' },
   ] },
   { section: '整合', items: [
@@ -125,6 +126,7 @@ async function logout() {
     </form>
   </Modal>
   <Toasts />
+  <ConfirmDialog />
 </template>
 
 <style scoped>

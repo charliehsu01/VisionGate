@@ -58,7 +58,7 @@ const maxHour = computed(() => Math.max(1, ...(data.value?.hourly.map((h) => h.s
           <div class="faint small">
             成功 {{ data.last24h.succeeded }}・失敗 {{ data.last24h.failed }}・
             <RouterLink to="/jobs?review=1">待複核 {{ data.last24h.needsReview }}</RouterLink>
-            <template v-if="data.last24h.avgConfidence !== null">・平均信心 {{ (data.last24h.avgConfidence * 100).toFixed(0) }}</template>
+            <template v-if="data.last24h.avgConfidence != null">・平均信心 {{ (data.last24h.avgConfidence * 100).toFixed(0) }}</template>
           </div>
         </div>
         <div class="card stat">
@@ -149,7 +149,7 @@ const maxHour = computed(() => Math.max(1, ...(data.value?.hourly.map((h) => h.s
               <td><code>{{ j.recognizerCode }}</code></td>
               <td>{{ j.clientAppName }}</td>
               <td><StatusBadge :status="j.status" :valid="j.isValid" /></td>
-              <td class="small muted">{{ j.error }}</td>
+              <td class="small muted wrap">{{ j.error }}</td>
             </tr>
             <tr v-if="data.recentFailures.length === 0"><td colspan="5" class="empty">沒有失敗紀錄 🎉</td></tr>
           </tbody>

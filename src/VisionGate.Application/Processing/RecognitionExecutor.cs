@@ -67,6 +67,11 @@ public sealed class RecognitionExecutor(
         "\n\n---\n系統規則：只根據提供的圖片 / 文件內容作答，不要臆測。輸出必須完全符合指定的 JSON 結構；" +
         "看不清楚或文件中沒有的欄位，若結構允許請填 null，否則填空字串。";
 
+    /// <summary>系統自動附上的背景資訊（不需在提示詞裡設定）：今天日期與檔案數量。</summary>
+    public static string ContextLine(IReadOnlyList<InputFile> files) =>
+        $"\n今天日期：{DateTime.Now.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)}；本次共 {files.Count} 個檔案" +
+        (files.Count > 1 ? "，每個檔案前標有【檔案 N：檔名】。" : "。");
+
     public async Task<ExecutionOutcome> ExecuteAsync(ExecutionPlan plan, IReadOnlyList<InputFile> files, CancellationToken ct)
     {
         var attempts = new List<AttemptRecord>();
@@ -91,7 +96,7 @@ public sealed class RecognitionExecutor(
                 var content = BuildContent(plan, files, model, warnings, contentCache);
                 var client = clients.Create(model.Connection!, model);
                 // 啟用信心分數時，送給模型的結構包一層 { result, confidence }，使用者的結構放在 result 裡不變
-                var system = plan.SystemPrompt + StandardInstruction + (plan.ConfidenceEnabled ? ConfidenceWrapper.Instruction : "");
+                var system = plan.SystemPrompt + StandardInstruction + ContextLine(files) + (plan.ConfidenceEnabled ? ConfidenceWrapper.Instruction : "");
                 var requestSchema = plan.ConfidenceEnabled ? ConfidenceWrapper.Wrap(plan.OutputSchema) : plan.OutputSchema;
                 var request = new VisionRequest(system, content, requestSchema, plan.StrictSchema);
 
@@ -257,7 +262,7 @@ public sealed class RecognitionExecutor(
             }
         }
 
-        parts.Add(new TextPart(string.IsNullOrWhiteSpace(plan.UserPrompt) ? "請依照輸出結構辨識以上內容。" : plan.UserPrompt));
+        parts.Add(new TextPart(string.IsNullOrWhiteSpace(plan.UserPrompt) ? "請依照系統提示詞的規則辨識以上檔案，並輸出成指定的格式。" : plan.UserPrompt));
         cache[key] = parts;
         return parts;
     }

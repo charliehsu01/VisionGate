@@ -96,8 +96,8 @@ async function run() {
   <div class="page">
     <div class="page-head">
       <div>
-        <h1>測試台</h1>
-        <div class="sub">上傳圖片或 PDF 試跑辨識設定（含草稿），可同時比較多個模型。結果會記錄在「辨識紀錄」，檔案不會保存。</div>
+        <h1>實驗室</h1>
+        <div class="sub">上傳一張圖片或一份 PDF 試跑辨識設定（含草稿），可同時比較多個模型。結果會記錄在「辨識紀錄」，檔案不會保存。</div>
       </div>
     </div>
 
@@ -121,7 +121,7 @@ async function run() {
 
           <div class="field">
             <div class="label">檔案</div>
-            <FileDrop v-model="files" />
+            <FileDrop v-model="files" single />
           </div>
 
           <template v-if="selectedVersion">
@@ -193,7 +193,7 @@ async function run() {
                       <td><span class="badge" :class="a.ok && a.valid ? 'ok' : 'error'">{{ a.ok ? (a.valid ? '成功' : '結構不符') : '失敗' }}</span></td>
                       <td class="small num">{{ formatMs(a.durationMs) }}</td>
                       <td class="small">修正 {{ a.repairs }} 次</td>
-                      <td class="small muted">{{ a.error }}</td>
+                      <td class="small muted wrap">{{ a.error }}</td>
                     </tr>
                   </tbody>
                 </table>

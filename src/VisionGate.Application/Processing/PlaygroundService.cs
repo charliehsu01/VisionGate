@@ -23,8 +23,8 @@ public sealed record PlaygroundRequest(
 public sealed record PlaygroundRun(Guid JobId, string Label, PublicJobDto Job, IReadOnlyList<AttemptRecord> Attempts);
 
 /// <summary>
-/// 管理介面的測試台：不經過佇列直接執行（仍受各模型的併發上限約束），可同時比較多個模型。
-/// 結果記錄為來源「測試台」的工作。
+/// 管理介面的實驗室：不經過佇列直接執行（仍受各模型的併發上限約束），可同時比較多個模型。
+/// 結果記錄為來源「實驗室」的工作。
 /// </summary>
 public sealed class PlaygroundService(
     IAppDbContext db,
@@ -80,7 +80,7 @@ public sealed class PlaygroundService(
         var job = new RecognitionJob
         {
             Source = JobSource.Playground,
-            ClientAppName = $"測試台（{user}）",
+            ClientAppName = $"實驗室（{user}）",
             RecognizerId = plan.RecognizerId,
             RecognizerCode = plan.RecognizerCode,
             Version = plan.Version,

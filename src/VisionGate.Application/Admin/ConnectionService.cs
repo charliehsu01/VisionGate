@@ -67,12 +67,16 @@ public sealed class ConnectionService(IAppDbContext db, ISecretProtector secrets
             bag.Add("endpoint", "端點網址格式不正確，例如 https://contoso.openai.azure.com。");
         if (input.Kind == ConnectionKind.Anthropic && input.AuthMode == ConnectionAuthMode.EntraId)
             bag.Add("authMode", "Anthropic API 只支援 API 金鑰。");
+        if (input.Kind == ConnectionKind.OpenAiCompatible && input.AuthMode == ConnectionAuthMode.EntraId)
+            bag.Add("authMode", "OpenAI 相容服務只支援 API 金鑰（本機服務可不填）。");
 
         ModelConnection entity;
         if (id is null)
         {
             entity = new ModelConnection();
-            if (input.AuthMode == ConnectionAuthMode.ApiKey && string.IsNullOrWhiteSpace(input.ApiKey))
+            // OpenAI 相容的本機服務（Ollama、LM Studio、vLLM）通常不需要金鑰
+            if (input.AuthMode == ConnectionAuthMode.ApiKey && string.IsNullOrWhiteSpace(input.ApiKey)
+                && input.Kind != ConnectionKind.OpenAiCompatible)
                 bag.Add("apiKey", "請輸入 API 金鑰。");
         }
         else
@@ -152,6 +156,17 @@ public sealed class ConnectionService(IAppDbContext db, ISecretProtector secrets
     public static string NormalizeEndpoint(string endpoint, ConnectionKind kind)
     {
         var e = endpoint.Trim().TrimEnd('/');
+        if (kind == ConnectionKind.OpenAiCompatible)
+        {
+            // 基底網址要保留 /v1（或 /v1beta/openai 等），只去掉貼上的 API 路徑
+            foreach (var suffix in new[] { "/chat/completions", "/completions", "/models" })
+                if (e.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
+                {
+                    e = e[..^suffix.Length];
+                    break;
+                }
+            return e.TrimEnd('/');
+        }
         foreach (var suffix in new[] { "/anthropic/v1/messages", "/anthropic/v1", "/anthropic", "/openai/v1", "/openai", "/v1/messages", "/v1", "/models" })
         {
             if (e.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))

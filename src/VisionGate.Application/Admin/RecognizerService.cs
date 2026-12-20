@@ -124,7 +124,7 @@ public sealed partial class RecognizerService(IAppDbContext db)
             Version = 1,
             Status = VersionStatus.Draft,
             SystemPrompt = "你是一個文件辨識助手，負責從圖片或 PDF 中擷取資訊。",
-            UserPromptTemplate = "請辨識這份文件，依照輸出結構回傳結果。",
+            UserPromptTemplate = "",
             OutputSchemaJson = DefaultSchema,
         });
         db.Recognizers.Add(r);

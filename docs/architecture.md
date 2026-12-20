@@ -6,10 +6,10 @@
 
 | 名詞 | 意思 | 例子 |
 |---|---|---|
-| **連線** | 一組端點 + 認證（API 金鑰或 Entra ID）。決定使用哪一種協定 | `azure-eastus`（Azure OpenAI）、`foundry-claude`（Foundry，Anthropic 協定） |
+| **連線** | 一組端點 + 認證（API 金鑰或 Entra ID）。決定使用哪一種協定 | `azure-eastus`（Azure OpenAI）、`foundry-claude`（Foundry，Anthropic 協定）、`openai`（OpenAI 相容，`https://api.openai.com/v1`） |
 | **模型** | 連線上的部署 / 模型 ID + 預設參數 + 併發上限 + PDF 處理方式 | `gpt-vision` → 部署 `gpt-5-mini`，PDF 轉圖 150 DPI |
 | **辨識設定** | 呼叫代碼 + 版本 | `receipt` |
-| **版本** | 系統提示詞、使用者訊息範本、參數定義、輸出 JSON Schema、模型清單與策略、修正次數 | `receipt` v3（草稿）、v2（對外）、v1（封存） |
+| **版本** | 系統提示詞、辨識指示（使用者訊息範本）、參數定義、輸出 JSON Schema、模型清單與策略、修正次數 | `receipt` v3（草稿）、v2（對外）、v1（封存） |
 | **呼叫端** | 一把 API 金鑰 + 可用辨識 + 流量上限 + 超量處理方式 + 結果通知網址 | `ERP` |
 | **工作** | 一次辨識。只記錄檔案摘要，不保存檔案 | 狀態、模型嘗試、結果、token、耗時 |
 
@@ -57,12 +57,14 @@ flowchart LR
         FO[Foundry：OpenAI 相容]
         FA[Foundry：Claude]
         AN[Anthropic]
+        OC[OpenAI 相容：OpenAI、Gemini、Ollama、vLLM…]
     end
     AO --> P1
     FO --> P1
+    OC --> P1
     FA --> P2
     AN --> P2
-    P1["OpenAiChatClient<br/>/openai/v1/chat/completions<br/>（或 /openai/deployments/…?api-version=）<br/>response_format: json_schema"]
+    P1["OpenAiChatClient<br/>/openai/v1/chat/completions<br/>（或 /openai/deployments/…?api-version=、<br/>OpenAI 相容：{基底網址}/chat/completions）<br/>response_format: json_schema"]
     P2["AnthropicMessagesClient<br/>/v1/messages 或 /anthropic/v1/messages<br/>output_config.format: json_schema"]
 ```
 

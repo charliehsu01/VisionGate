@@ -26,7 +26,9 @@ if ($busy.Count -gt 0) {
   throw "port 5090 或 5173 已被佔用（可能是上次沒關掉的 VisionGate）。請改用 .\restart.ps1 或 .\stop.ps1"
 }
 
-if (-not (Test-Path "web/node_modules")) { Push-Location web; npm install; Pop-Location }
+function Test-NeedInstall($dir) { $installed = Join-Path $dir "node_modules/.package-lock.json"; $lock = Join-Path $dir "package-lock.json"; return (-not (Test-Path $installed)) -or ((Get-Item $lock).LastWriteTime -gt (Get-Item $installed).LastWriteTime) }
+# 第一次或套件有變動時安裝
+if (Test-NeedInstall "web") { Push-Location web; npm install; Pop-Location }
 
 $api = Start-Process dotnet -ArgumentList "run --project src/VisionGate.Api --launch-profile http" -PassThru -NoNewWindow
 try {

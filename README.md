@@ -3,13 +3,13 @@
 把 VLM（視覺語言模型）辨識包裝成「設定好就能呼叫」的服務：
 
 - **辨識設定**：每個辨識有一個呼叫代碼（例如 `receipt`），包含提示詞、參數、**輸出結構（JSON Schema）**、要用哪些模型。有草稿 / 發佈 / 版本，可切回舊版。
-- **多模型**：Azure OpenAI、Microsoft Foundry（OpenAI 系列、開源模型、Claude）、Anthropic Claude。可設備援順序：第一個模型失敗就換下一個。
+- **多模型**：Azure OpenAI、Microsoft Foundry（OpenAI 系列、開源模型、Claude）、Anthropic Claude，以及任何 OpenAI 相容服務（OpenAI 官方、Google Gemini、OpenRouter、Ollama、LM Studio、vLLM…）。可設備援順序：第一個模型失敗就換下一個。
 - **圖片與 PDF**：PNG / JPEG / GIF / WebP / PDF。PDF 依模型設定直接送出（Claude）或在伺服器轉成圖片（GPT 等）。
 - **結構化輸出**：OpenAI 走 `response_format: json_schema`、Claude 走 `output_config.format: json_schema`；回來後再驗證一次，不符合就把錯誤回饋給模型修正。
 - **信心分數與人工複核**：模型同時回報整體信心與沒把握的欄位，放在回應的 `confidence`（與 `result` 分開，不影響輸出結構）；低於門檻標記 `needsReview`，可在紀錄中篩選待複核。
 - **同步 / 非同步 + 流量控制**：所有辨識都先進佇列；每個呼叫端可設「進行中上限」「每分鐘上限」與超量時「立即拒絕（429）」或「等候空位」。完成後可主動通知結果（Webhook，HMAC 簽章）。
 - **不保存檔案**：檔案只存在記憶體，處理完即釋放；紀錄只留檔名、大小、頁數。
-- **管理介面**：連線、模型、辨識設定、測試台（多模型並排比較）、呼叫端金鑰、辨識紀錄、總覽、系統設定。
+- **管理介面**：連線、模型、辨識設定、實驗室（多模型並排比較）、呼叫端金鑰、辨識紀錄、總覽、系統設定。
 - **資料庫**：預設 SQLite（免安裝），可在介面上切換到遠端 SQL Server。
 - **跨平台**：Windows（IIS / Windows 服務）、Linux（systemd / Docker）、macOS。
 
@@ -43,9 +43,10 @@
 
 ### 第一次使用
 
-1. **① 連線**：新增 Azure OpenAI / Foundry / Claude 連線，填端點與金鑰（或 Entra ID），按「測試連線」確認。Claude 連線可在建立時一併建立模型，直接跳到第 3 步。
+1. **① 連線**：新增 Azure OpenAI / Foundry / Claude / OpenAI 相容連線，填端點與金鑰（或 Entra ID），按「測試連線」確認。Claude 與 OpenAI 相容連線可在建立時一併建立模型，直接跳到第 3 步。
+   OpenAI 相容服務填基底網址（例如 `https://api.openai.com/v1`、`http://localhost:11434/v1`），本機服務可不填金鑰；服務不支援強制 JSON 結構時，平台會自動改用 JSON 模式或提示詞模式，結果一樣由平台驗證。
 2. **② 模型**：在連線上新增模型（Azure 填部署名稱，Claude 填模型 ID），按「測試」確認可用。
-3. **辨識設定**：系統內建一個範例 `receipt`。到「模型」分頁加入模型 → 「在測試台試用」→ 沒問題就「發佈」。
+3. **辨識設定**：系統內建一個範例 `receipt`。到「模型」分頁加入模型 → 「在實驗室試用」→ 沒問題就「發佈」。
 4. **呼叫端**：新增呼叫端取得 API 金鑰（只顯示一次）。
 5. 呼叫：
 
@@ -163,7 +164,7 @@ VisionGate/
 │   ├── VisionGate.Domain/                 實體：連線、模型、辨識設定 / 版本、呼叫端、工作、使用者
 │   ├── VisionGate.Application/            商業邏輯（只依賴 Abstractions 介面）
 │   │   ├── Abstractions/                  IAppDbContext、IVisionModelClient、IDocumentConverter…
-│   │   ├── Processing/                    佇列與受理控制、執行器（備援 / 修正）、工作、測試台
+│   │   ├── Processing/                    佇列與受理控制、執行器（備援 / 修正）、工作、實驗室
 │   │   ├── Recognizers/                   參數綁定、提示詞範本、JSON Schema 驗證
 │   │   ├── Admin/                         連線、模型、辨識設定、呼叫端、紀錄、使用者、總覽
 │   │   └── Settings/                      佇列設定

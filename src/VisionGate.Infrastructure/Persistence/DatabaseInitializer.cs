@@ -82,17 +82,17 @@ public static class DatabaseInitializer
         {
             Code = "receipt",
             Name = "收據 / 發票辨識（範例）",
-            Description = "擷取商店、日期、品項與金額。設定模型後即可在測試台試用並發佈。",
+            Description = "擷取商店、日期、品項與金額。設定模型後即可在實驗室試用並發佈。",
         };
         receipt.Versions.Add(new RecognizerVersion
         {
             Version = 1,
             Status = VersionStatus.Draft,
-            SystemPrompt = "你是收據與發票辨識專家。請仔細閱讀圖片或 PDF，擷取交易資訊。金額請輸出數字，不要包含貨幣符號或千分位。",
-            UserPromptTemplate = "請辨識這張收據。文件語言：{{language}}。\n日期請轉成 YYYY-MM-DD 格式。",
+            SystemPrompt = "你是收據與發票辨識專家。請仔細閱讀圖片或 PDF，擷取交易資訊。金額請輸出數字，不要包含貨幣符號或千分位。日期請轉成 YYYY-MM-DD 格式。",
+            UserPromptTemplate = "",
             ParametersJson = """
                 [
-                  { "name": "language", "label": "文件語言", "type": "enum", "required": false, "default": "zh-TW", "options": ["zh-TW", "en", "ja"], "description": "協助模型判讀" }
+                  { "name": "language", "label": "文件語言", "type": "enum", "required": false, "default": "zh-TW", "options": ["zh-TW", "en", "ja"], "description": "協助模型判讀", "promptTarget": "system", "promptText": "文件主要語言：{{value}}" }
                 ]
                 """,
             OutputSchemaJson = """

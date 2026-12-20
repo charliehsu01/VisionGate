@@ -7,6 +7,7 @@ import type { Client, JobDetail, JobSource, JobStatus, JobSummary, RecognizerSum
 import ConfidenceView from '@/components/ConfidenceView.vue'
 import JsonView from '@/components/JsonView.vue'
 import Modal from '@/components/Modal.vue'
+import ConfidenceLight from '@/components/ConfidenceLight.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
 import { useAppStore } from '@/stores/app'
 import { formatBytes, formatCost, formatDate, formatMs, statusLabels } from '@/utils/format'
@@ -136,14 +137,14 @@ onUnmounted(() => window.clearInterval(timer))
         <option v-for="c in clients" :key="c.id" :value="c.id">{{ c.name }}</option>
       </select>
       <select v-model="filter.review">
-        <option value="">全部信心</option>
-        <option value="true">只看待複核</option>
-        <option value="false">不需複核</option>
+        <option value="">全部燈號</option>
+        <option value="false">🟢 通過</option>
+        <option value="true">🟡 待複核</option>
       </select>
       <select v-model="filter.source">
-        <option value="">API + 測試台</option>
+        <option value="">API + 實驗室</option>
         <option value="Api">只看 API</option>
-        <option value="Playground">只看測試台</option>
+        <option value="Playground">只看實驗室</option>
       </select>
     </div>
 
@@ -152,23 +153,21 @@ onUnmounted(() => window.clearInterval(timer))
         <thead>
           <tr>
             <th>時間</th><th>辨識</th><th>呼叫端</th><th>狀態</th><th>模型</th><th>模式</th>
-            <th class="num">信心</th><th class="num">檔案</th><th class="num">排隊</th><th class="num">耗時</th><th class="num">Token</th>
+            <th class="center" title="綠燈：通過　黃燈：待複核　紅燈：失敗或結果不符合結構　灰色：處理中">燈號</th><th class="num">檔案</th><th class="num">排隊</th><th class="num">耗時</th><th class="num">Token</th>
           </tr>
         </thead>
         <tbody>
           <tr v-for="j in items" :key="j.id" class="clickable" @click="open(j.id)">
-            <td class="small">{{ formatDate(j.createdAt) }}</td>
-            <td><code>{{ j.recognizerCode }}</code><span class="faint small"> v{{ j.version || '草稿' }}</span></td>
-            <td class="small">{{ j.clientAppName }}</td>
-            <td><StatusBadge :status="j.status" :valid="j.isValid" /></td>
-            <td class="small">{{ j.modelName ?? '—' }}</td>
-            <td class="small">{{ j.source === 'Playground' ? '測試台' : j.synchronous ? '同步' : '非同步' }}</td>
-            <td class="num small">
-              <template v-if="j.confidence !== null">{{ (j.confidence * 100).toFixed(0) }}</template>
-              <span v-else class="faint">—</span>
-              <span v-if="j.needsReview" class="badge warn" style="margin-left: 4px">待複核</span>
+            <td class="small nowrap">{{ formatDate(j.createdAt) }}</td>
+            <td class="nowrap"><code>{{ j.recognizerCode }}</code><span class="faint small" style="margin-left: 4px">{{ j.version ? `v${j.version}` : '草稿' }}</span></td>
+            <td class="small nowrap">{{ j.clientAppName }}</td>
+            <td class="nowrap"><StatusBadge :status="j.status" :valid="j.isValid" /></td>
+            <td class="small nowrap">{{ j.modelName ?? '—' }}</td>
+            <td class="small nowrap">{{ j.source === 'Playground' ? '實驗室' : j.synchronous ? '同步' : '非同步' }}</td>
+            <td class="center">
+              <ConfidenceLight :status="j.status" :confidence="j.confidence" :needs-review="j.needsReview" :is-valid="j.isValid" />
             </td>
-            <td class="num small">{{ j.fileCount }}（{{ formatBytes(j.totalBytes) }}）</td>
+            <td class="num small" :title="formatBytes(j.totalBytes)">{{ j.fileCount }}</td>
             <td class="num small">{{ formatMs(j.queueMs) }}</td>
             <td class="num small">{{ formatMs(j.durationMs) }}</td>
             <td class="num small">{{ j.inputTokens + j.outputTokens || '—' }}</td>
@@ -190,12 +189,22 @@ onUnmounted(() => window.clearInterval(timer))
         <dl class="kv">
           <dt>狀態</dt>
           <dd><StatusBadge :status="detail.summary.status" :valid="detail.summary.isValid" /></dd>
+          <dt>燈號</dt>
+          <dd>
+            <ConfidenceLight
+              :status="detail.summary.status"
+              :confidence="detail.summary.confidence"
+              :needs-review="detail.summary.needsReview"
+              :is-valid="detail.summary.isValid"
+              with-label
+            />
+          </dd>
           <dt>辨識設定</dt>
-          <dd><code>{{ detail.summary.recognizerCode }}</code> v{{ detail.summary.version || '草稿' }}</dd>
+          <dd><code>{{ detail.summary.recognizerCode }}</code> {{ detail.summary.version ? `v${detail.summary.version}` : '草稿' }}</dd>
           <dt>呼叫端</dt>
           <dd>{{ detail.summary.clientAppName ?? '—' }}</dd>
           <dt>模式</dt>
-          <dd>{{ detail.summary.source === 'Playground' ? '測試台' : detail.summary.synchronous ? '同步' : '非同步' }}</dd>
+          <dd>{{ detail.summary.source === 'Playground' ? '實驗室' : detail.summary.synchronous ? '同步' : '非同步' }}</dd>
           <dt>指定模型</dt>
           <dd>{{ detail.requestedModel ?? '—' }}</dd>
           <dt>執行個體</dt>
@@ -243,7 +252,7 @@ onUnmounted(() => window.clearInterval(timer))
             <td class="small num">{{ formatMs(a.durationMs) }}</td>
             <td class="small">{{ a.inputTokens }} → {{ a.outputTokens }}</td>
             <td class="small">修正 {{ a.repairs }} 次</td>
-            <td class="small muted">{{ a.error }}</td>
+            <td class="small muted wrap">{{ a.error }}</td>
           </tr>
           <tr v-if="detail.attempts.length === 0"><td class="empty">—</td></tr>
         </tbody>
@@ -275,15 +284,25 @@ onUnmounted(() => window.clearInterval(timer))
 
 <style scoped>
 .filters {
-  display: flex;
-  flex-wrap: wrap;
+  /* 篩選條件固定一排，平均分配寬度 */
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 8px;
   padding: 10px 12px;
   margin-bottom: 12px;
 }
 .filters select {
-  width: auto;
-  min-width: 150px;
+  width: 100%;
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+@media (max-width: 900px) {
+  .filters {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+.center {
+  text-align: center;
 }
 .pager {
   padding: 10px 14px;

@@ -10,7 +10,7 @@ rm -rf "$OUT" publish/VisionGate-iis.zip
 mkdir -p publish
 
 echo "▶ 建置前端（web → src/VisionGate.Api/wwwroot）"
-( cd web && { [ -d node_modules ] || npm ci; } && npm run build )
+( cd web && { { [ -f node_modules/.package-lock.json ] && ! [ package-lock.json -nt node_modules/.package-lock.json ]; } || npm ci; } && npm run build )
 
 echo "▶ 發佈後端（Release, win-x64, framework-dependent）"
 dotnet publish src/VisionGate.Api/VisionGate.Api.csproj -c Release -r win-x64 --self-contained false -o "$OUT"

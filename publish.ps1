@@ -10,7 +10,8 @@ $out = if ($Runtime) { "publish\VisionGate-$Runtime" } else { "publish\VisionGat
 
 Write-Host "▶ 建置前端"
 Push-Location web
-if (-not (Test-Path node_modules)) { npm ci; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE } }
+function Test-NeedInstall($dir) { $installed = Join-Path $dir "node_modules/.package-lock.json"; $lock = Join-Path $dir "package-lock.json"; return (-not (Test-Path $installed)) -or ((Get-Item $lock).LastWriteTime -gt (Get-Item $installed).LastWriteTime) }
+if (Test-NeedInstall ".") { npm ci; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE } }
 npm run build; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 Pop-Location
 

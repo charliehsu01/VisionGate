@@ -69,7 +69,7 @@ public static class AdminEndpoints
                 .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
                 .Select(s => Guid.TryParse(s, out var g) ? g : Guid.Empty).Where(g => g != Guid.Empty).Distinct().ToList();
 
-            // 測試台的參數只取 params 欄位（表單上的其他欄位是控制用）
+            // 實驗室的參數只取 params 欄位（表單上的其他欄位是控制用）
             var parameters = input.Fields.TryGetValue("params", out var raw) && !string.IsNullOrWhiteSpace(raw)
                 ? AppJson.ParseNode(raw) as JsonObject ?? throw new AppValidationException("params", "params 必須是 JSON 物件。")
                 : input.Parameters;

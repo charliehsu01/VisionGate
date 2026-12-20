@@ -175,7 +175,7 @@ const jobErrors = [
     <div class="grid grid-2" style="margin-top: 16px">
       <div class="card">
         <div class="card-head"><h2>HTTP 錯誤</h2></div>
-        <table class="table">
+        <table class="table wrap-all">
           <thead><tr><th>狀態</th><th>code</th><th>說明</th></tr></thead>
           <tbody>
             <tr v-for="e in errors" :key="e[0]"><td>{{ e[0] }}</td><td class="mono small">{{ e[1] }}</td><td class="small">{{ e[2] }}</td></tr>
@@ -185,7 +185,7 @@ const jobErrors = [
       </div>
       <div class="card">
         <div class="card-head"><h2>工作失敗原因（error.code）</h2></div>
-        <table class="table">
+        <table class="table wrap-all">
           <tbody>
             <tr v-for="e in jobErrors" :key="e[0]"><td class="mono small">{{ e[0] }}</td><td class="small">{{ e[1] }}</td></tr>
           </tbody>
