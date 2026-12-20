@@ -32,7 +32,7 @@
 | 停止 | `bash stop.sh` | 雙擊 `stop.bat` |
 | 重新啟動 | `bash restart.sh` | 雙擊 `restart.bat` |
 | 打包 | `bash publish.sh [linux-x64 \| osx-arm64 \| win-x64]` | `.\publish.ps1 [-Runtime win-x64]` |
-| 打包 IIS 部署檔 | `bash publish-iis.sh` | `.\publish-iis.ps1 [-Deploy D:\VisionGate]` |
+| 打包 IIS 部署檔 | `bash publish-iis.sh` | 雙擊 `publish-iis.bat`（或 `.\publish-iis.ps1 [-Deploy D:\VisionGate]`） |
 | 產生資料庫 migration | `bash add-migration.sh <名稱>` | `.\add-migration.ps1 <名稱>` |
 
 `dev` 會先檢查 .NET / Node.js 版本與 port（5090、5173）是否被佔用；被佔用時改用 `restart`。Ctrl+C 會一起停止前後端。
@@ -127,6 +127,7 @@ bash publish.sh linux-x64       # 自含版本（免安裝 Runtime）
 bash publish-iis.sh             # IIS 部署包 → publish/VisionGate-iis.zip（可在 Mac 上打包）
 .\publish.ps1 -Runtime win-x64  # Windows 自含版本
 .\publish-iis.ps1 -Deploy D:\VisionGate   # 在 IIS 主機上直接部署（保留 App_Data 與 .env）
+publish-iis.bat D:\VisionGate             # 同上（命令提示字元；以系統管理員身分執行）
 ```
 
 | 方式 | 說明 |
@@ -181,7 +182,7 @@ VisionGate/
 ├── tests/VisionGate.UnitTests/
 ├── deploy/                                systemd、Windows 服務
 ├── dev / stop / restart (.sh .ps1 .bat)   啟動、停止、重新啟動
-├── publish / publish-iis (.sh .ps1)       打包
+├── publish (.sh .ps1) / publish-iis (.sh .ps1 .bat)   打包
 └── add-migration (.sh .ps1)               產生資料庫 migration
 ```
 
