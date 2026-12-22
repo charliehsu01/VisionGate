@@ -249,6 +249,10 @@ public class MiscTests
     [InlineData("https://x.services.ai.azure.com/anthropic/v1/messages", "https://x.services.ai.azure.com")]
     [InlineData("https://x.openai.azure.com/openai/v1/", "https://x.openai.azure.com")]
     [InlineData("https://api.anthropic.com/v1", "https://api.anthropic.com")]
+    [InlineData("https://x.services.ai.azure.com/api/projects/my-project", "https://x.services.ai.azure.com")]
+    [InlineData("https://x.services.ai.azure.com/openai/v1/chat/completions", "https://x.services.ai.azure.com")]
+    [InlineData("https://x.cognitiveservices.azure.com/openai/deployments/gpt-4o/chat/completions?api-version=2024-10-21", "https://x.cognitiveservices.azure.com")]
+    [InlineData("https://x.services.ai.azure.com/models", "https://x.services.ai.azure.com")]
     public void Normalizes_endpoints(string input, string expected) =>
         Assert.Equal(expected, ConnectionService.NormalizeEndpoint(input, ConnectionKind.Foundry));
 

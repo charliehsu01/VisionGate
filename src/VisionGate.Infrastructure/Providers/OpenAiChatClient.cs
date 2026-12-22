@@ -52,7 +52,7 @@ public sealed class OpenAiChatClient(
     {
         var compatible = connection.Kind == ConnectionKind.OpenAiCompatible;
         var classic = connection.Kind == ConnectionKind.AzureOpenAi && !string.IsNullOrWhiteSpace(connection.ApiVersion);
-        var baseUrl = connection.Endpoint.TrimEnd('/');
+        var baseUrl = connection.BaseUrl;
         var url = compatible
             ? $"{baseUrl}/chat/completions"
             : classic

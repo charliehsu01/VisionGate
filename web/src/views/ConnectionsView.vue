@@ -133,6 +133,16 @@ function edit(c: Connection) {
 }
 
 const kind = computed(() => editing.value?.form.kind ?? 'AzureOpenAi')
+// 新增 Azure OpenAI / Foundry / OpenAI 相容連線時，可以一併填部署（模型）名稱建立模型
+const withModelNames = computed(() => kind.value !== 'Anthropic')
+const isAzureKind = computed(() => kind.value === 'AzureOpenAi' || kind.value === 'Foundry')
+// Foundry 上的 Claude 要用 Anthropic 協定
+const claudeOnOpenAiProtocol = computed(
+  () =>
+    kind.value === 'Foundry' &&
+    editing.value?.form.foundryProtocol !== 'AnthropicMessages' &&
+    compatModelNames.value.some((m) => /claude/i.test(m)),
+)
 
 async function save() {
   if (!editing.value) return
@@ -148,8 +158,10 @@ async function save() {
     if (isNew && saved.kind === 'Anthropic' && autoModels.value.length) {
       const created = await createClaudeModels(saved.id, saved.name)
       app.toast(created.length ? `已儲存連線，並建立模型：${created.join('、')}` : '已儲存連線')
-    } else if (isNew && saved.kind === 'OpenAiCompatible' && compatModelNames.value.length) {
-      const created = await createCompatModels(saved.id, saved.name, compatModelNames.value)
+    } else if (isNew && withModelNames.value && compatModelNames.value.length) {
+      // Claude 走 PDF 原生；其他協定先轉圖片
+      const pdfMode = saved.protocol === 'AnthropicMessages' ? 'Native' : 'Images'
+      const created = await createCompatModels(saved.id, saved.name, compatModelNames.value, pdfMode)
       app.toast(created.length ? `已儲存連線，並建立模型：${created.join('、')}` : '已儲存連線')
     } else {
       app.toast('已儲存連線')
@@ -200,7 +212,12 @@ async function createClaudeModels(connectionId: string, connectionName: string):
 }
 
 // OpenAI 相容：模型名稱直接當顯示名稱（重複時加上連線名稱）；PDF 先轉圖片（多數服務不能直接讀 PDF）
-async function createCompatModels(connectionId: string, connectionName: string, ids: string[]): Promise<string[]> {
+async function createCompatModels(
+  connectionId: string,
+  connectionName: string,
+  ids: string[],
+  pdfMode: 'Native' | 'Images',
+): Promise<string[]> {
   const existing = new Set((await adminApi.models()).map((m) => m.name))
   const created: string[] = []
   for (const id of ids) {
@@ -216,7 +233,7 @@ async function createCompatModels(connectionId: string, connectionName: string, 
         maxOutputTokens: 4096,
         reasoningEffort: null,
         imageDetail: 'auto',
-        pdfMode: 'Images',
+        pdfMode,
         pdfDpi: 150,
         maxPdfPages: 20,
         maxImageEdge: 2048,
@@ -367,7 +384,7 @@ async function remove(c: Connection) {
         <label>{{ kind === 'OpenAiCompatible' ? '基底網址（Base URL）' : '端點網址' }}</label>
         <input v-model="editing.form.endpoint" :placeholder="templates[kind].endpoint" />
         <span v-if="kind === 'OpenAiCompatible'" class="hint">會呼叫「基底網址/chat/completions」；貼上含 /chat/completions 的完整網址也會自動整理。</span>
-        <span v-else class="hint">填資源根網址即可；貼上含 /openai/v1、/anthropic 的完整網址也會自動整理。</span>
+        <span v-else class="hint">直接貼上入口網站上的端點即可（專案端點、含 /openai/v1 的完整網址都可以），只會使用「https://主機名稱」部分。</span>
         <span v-if="errors.endpoint" class="error">{{ errors.endpoint[0] }}</span>
       </div>
       <div v-if="kind === 'Foundry'" class="field">
@@ -422,10 +439,12 @@ async function remove(c: Connection) {
         </label>
         <span class="hint">勾選的模型會在儲存連線時一起建立（PDF 原生處理），就不用再到「② 模型」頁設定。</span>
       </div>
-      <div v-if="!editing.id && kind === 'OpenAiCompatible'" class="field auto-models">
-        <div class="label">同時建立模型（之後可在「② 模型」頁增減）</div>
+      <div v-if="!editing.id && withModelNames" class="field auto-models">
+        <div class="label">
+          {{ isAzureKind ? '部署名稱（同時建立模型，之後可在「② 模型」頁增減）' : '同時建立模型（之後可在「② 模型」頁增減）' }}
+        </div>
         <template v-if="formTest?.models.length">
-          <div class="small muted" style="margin-bottom: 4px">從服務取得的模型（勾選要建立的）：</div>
+          <div class="small muted" style="margin-bottom: 4px">{{ isAzureKind ? '從資源取得的部署 / 模型（勾選要建立的）：' : '從服務取得的模型（勾選要建立的）：' }}</div>
           <div class="models pick">
             <label v-for="m in formTest.models" :key="m" class="check small mono">
               <input v-model="compatPicked" type="checkbox" :value="m" /> {{ m }}
@@ -433,11 +452,19 @@ async function remove(c: Connection) {
           </div>
         </template>
         <div class="field" style="margin: 8px 0 0">
-          <input v-model="compatManual" class="mono" placeholder="模型名稱，例如 gpt-4o、qwen2.5vl（多個用逗號分隔）" />
-          <span class="hint">
+          <input
+            v-model="compatManual"
+            class="mono"
+            :placeholder="isAzureKind ? '部署名稱，例如 gpt-4o、gpt-4.1-mini（多個用逗號分隔）' : '模型名稱，例如 gpt-4o、qwen2.5vl（多個用逗號分隔）'"
+          />
+          <span v-if="isAzureKind" class="hint">
+            填 Azure / Foundry 入口網站「部署」頁上的部署名稱（不是模型名稱，除非兩者相同）。也可以按下方「測試連線」取得清單來勾選。
+          </span>
+          <span v-else class="hint">
             按下方「測試連線」可取得服務上的模型清單來勾選；清單取不到時直接輸入模型名稱。
             建立的模型 PDF 會先轉成圖片再送（多數服務不能直接讀 PDF）。
           </span>
+          <span v-if="claudeOnOpenAiProtocol" class="error">Foundry 上的 Claude 請把上方「協定」改成 Anthropic Messages，否則會呼叫失敗。</span>
         </div>
         <div v-if="compatModelNames.length" class="small" style="margin-top: 6px">
           將建立：<code v-for="m in compatModelNames" :key="m" style="margin-right: 6px">{{ m }}</code>

@@ -29,6 +29,12 @@ public static class DatabaseConfigLoader
     public const string SqliteMigrationsAssembly = "VisionGate.Migrations.Sqlite";
     public const string SqlServerMigrationsAssembly = "VisionGate.Migrations.SqlServer";
 
+    /// <summary>
+    /// SQL Server 上 VisionGate 的資料表（含 __EFMigrationsHistory）都放在這個 schema，
+    /// 和同一個資料庫裡其他系統的 dbo 資料表分開，不會撞名。SQLite 沒有 schema，不受影響。
+    /// </summary>
+    public const string SqlServerSchema = "visiongate";
+
     private sealed record FileModel(DatabaseProvider Provider, string? ConnectionString);
 
     public static DatabaseConfig Load(IConfiguration configuration, string dataDirectory)
@@ -79,6 +85,7 @@ public static class DatabaseConfigLoader
                 options.UseSqlServer(config.ConnectionString, sql =>
                 {
                     sql.MigrationsAssembly(SqlServerMigrationsAssembly);
+                    sql.MigrationsHistoryTable("__EFMigrationsHistory", SqlServerSchema);
                     sql.EnableRetryOnFailure(5);
                 });
                 break;

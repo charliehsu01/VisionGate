@@ -19,7 +19,7 @@ public sealed class ConnectionTester(IHttpClientFactory httpFactory, AzureTokenP
     public async Task<ConnectionTestResult> TestAsync(ModelConnection connection, string? apiKey, CancellationToken ct)
     {
         var sw = Stopwatch.StartNew();
-        var baseUrl = connection.Endpoint.TrimEnd('/');
+        var baseUrl = connection.BaseUrl;
         var compatible = connection.Kind == ConnectionKind.OpenAiCompatible;
         var url = compatible
             ? $"{baseUrl}/models"

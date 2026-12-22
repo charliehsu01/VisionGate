@@ -167,16 +167,10 @@ public sealed class ConnectionService(IAppDbContext db, ISecretProtector secrets
                 }
             return e.TrimEnd('/');
         }
-        foreach (var suffix in new[] { "/anthropic/v1/messages", "/anthropic/v1", "/anthropic", "/openai/v1", "/openai", "/v1/messages", "/v1", "/models" })
-        {
-            if (e.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
-            {
-                e = e[..^suffix.Length];
-                break;
-            }
-        }
-        if (kind == ConnectionKind.Anthropic && e.Length == 0) e = "https://api.anthropic.com";
-        return e;
+        if (kind == ConnectionKind.Anthropic && e.Length == 0) return "https://api.anthropic.com";
+        // Azure OpenAI、Foundry、Anthropic：只保留「https://主機名稱」（與 FusionBI 相同），
+        // 入口網站給的專案端點、/openai/v1/chat/completions、/anthropic/v1/messages 等都能直接貼上
+        return ModelConnection.RootUrl(e, kind);
     }
 
     private ConnectionDto ToDto(ModelConnection c, int modelCount) => new(

@@ -56,6 +56,22 @@ public sealed class ModelConnection
     /// </summary>
     public string Endpoint { get; set; } = "";
 
+    /// <summary>
+    /// 實際呼叫用的根網址。Azure OpenAI、Foundry、Anthropic 只取「https://主機名稱」，
+    /// 不論入口網站給的是專案端點（/api/projects/…）或含 /openai/v1/chat/completions 的完整網址都能用；
+    /// OpenAI 相容服務保留路徑（基底網址通常以 /v1 結尾）。
+    /// </summary>
+    public string BaseUrl => RootUrl(Endpoint, Kind);
+
+    public static string RootUrl(string endpoint, ConnectionKind kind)
+    {
+        var e = endpoint.Trim().TrimEnd('/');
+        if (kind == ConnectionKind.OpenAiCompatible) return e;
+        return Uri.TryCreate(e, UriKind.Absolute, out var uri) && uri.Scheme is "https" or "http"
+            ? uri.GetLeftPart(UriPartial.Authority)
+            : e;
+    }
+
     public ConnectionAuthMode AuthMode { get; set; } = ConnectionAuthMode.ApiKey;
 
     /// <summary>以 Data Protection 加密後的 API 金鑰。</summary>

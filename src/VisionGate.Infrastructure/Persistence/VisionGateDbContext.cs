@@ -52,6 +52,9 @@ public sealed class VisionGateDbContext(DbContextOptions<VisionGateDbContext> op
 
     protected override void OnModelCreating(ModelBuilder b)
     {
+        // SQL Server：所有資料表放在 visiongate schema（visiongate.Users…），可和其他系統共用同一個資料庫
+        if (Database.IsSqlServer()) b.HasDefaultSchema(DatabaseConfigLoader.SqlServerSchema);
+
         b.Entity<ModelConnection>(e =>
         {
             e.ToTable("ModelConnections");

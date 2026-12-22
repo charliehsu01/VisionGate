@@ -1,4 +1,6 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using VisionGate.Application.Admin;
@@ -10,6 +12,15 @@ namespace VisionGate.Infrastructure.Persistence;
 
 public static class DatabaseInitializer
 {
+    private static async Task<bool> SqlServerSchemaHasTablesAsync(VisionGateDbContext db, CancellationToken ct)
+    {
+        var schema = DatabaseConfigLoader.SqlServerSchema;
+        var count = await db.Database
+            .SqlQuery<int>($"SELECT COUNT(*) AS [Value] FROM sys.tables t JOIN sys.schemas s ON s.schema_id = t.schema_id WHERE s.name = {schema}")
+            .SingleAsync(ct);
+        return count > 0;
+    }
+
     /// <summary>
     /// 啟動時：建立 / 升級資料庫、回收重啟前未完成的工作、建立預設管理員與範例辨識設定。
     /// </summary>
@@ -27,7 +38,15 @@ public static class DatabaseInitializer
         else
         {
             logger.LogWarning("找不到資料庫 migration，改用 EnsureCreated 建立資料表。正式使用前請執行 add-migration.sh / add-migration.ps1 產生 migration。");
-            await db.Database.EnsureCreatedAsync(ct);
+            var created = await db.Database.EnsureCreatedAsync(ct);
+
+            // EnsureCreated 只要資料庫裡「有任何資料表」就不會建表。和其他系統共用 SQL Server 資料庫時
+            // （例如 dbo.fb_documents），要自己檢查 visiongate schema 是否已有資料表，沒有就建立。
+            if (!created && db.Database.IsSqlServer() && !await SqlServerSchemaHasTablesAsync(db, ct))
+            {
+                logger.LogInformation("在既有資料庫中建立 {Schema} schema 的資料表。", DatabaseConfigLoader.SqlServerSchema);
+                await db.GetService<IRelationalDatabaseCreator>().CreateTablesAsync(ct);
+            }
 
             // EnsureCreated 不會替既有資料表加欄位：程式新增欄位後，舊資料庫會缺欄位。先檢查，給明確的處理方式。
             try

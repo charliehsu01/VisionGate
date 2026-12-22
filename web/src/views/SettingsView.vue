@@ -300,7 +300,7 @@ onMounted(async () => {
                 <div class="field">
                   <label>資料庫名稱</label>
                   <input v-model="dbFields.database" class="mono" placeholder="VisionGate" />
-                  <span class="hint">不存在時會自動建立（帳號需有權限）</span>
+                  <span class="hint">不存在時會自動建立；資料表建在 visiongate schema，可和其他系統共用同一個資料庫</span>
                 </div>
                 <div class="field">
                   <label>驗證方式</label>

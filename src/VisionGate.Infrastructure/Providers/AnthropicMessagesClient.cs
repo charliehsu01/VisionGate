@@ -29,7 +29,7 @@ public sealed class AnthropicMessagesClient(
 
     public async Task<VisionResponse> CompleteAsync(VisionRequest request, CancellationToken ct)
     {
-        var baseUrl = connection.Endpoint.TrimEnd('/');
+        var baseUrl = connection.BaseUrl;
         var url = connection.Kind == ConnectionKind.Foundry ? $"{baseUrl}/anthropic/v1/messages" : $"{baseUrl}/v1/messages";
         var body = BuildBody(request, forcePromptMode: false);
 

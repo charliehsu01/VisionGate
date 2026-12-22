@@ -106,6 +106,8 @@ curl -X POST http://localhost:5090/api/v1/recognize/receipt \
 
 資料表在啟動時自動建立 / 升級（資料庫不存在時會嘗試建立）。API 金鑰加密用的 Data Protection 金鑰環也存在同一個資料庫，所以多台部署或換主機都能解密。切換資料庫不會自動搬移資料。
 
+**SQL Server 的 schema**：VisionGate 的資料表（含 `__EFMigrationsHistory`）都建在 `visiongate` schema 底下（`visiongate.Users`、`visiongate.Jobs`…），不放在 `dbo`。建議每個系統用自己的資料庫；若要和其他系統共用同一個資料庫也不會撞名。連線帳號需要能建立 schema 與資料表（例如 `db_owner`，或 `db_ddladmin` 加上 `CREATE SCHEMA` 權限）。
+
 ### Migration
 
 兩種資料庫各有自己的 migration 專案（`src/VisionGate.Migrations.Sqlite`、`src/VisionGate.Migrations.SqlServer`）。修改實體後同時產生兩份：
